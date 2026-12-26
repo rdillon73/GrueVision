@@ -116,6 +116,10 @@ A question takes the same path from step 3, without a new photo.
 
 The app follows the phone's language. No code changes are needed.
 
-## Copyright
+## Copyright and licence
 
-Copyright 2027 by Adsumsoft. All rights reserved.
+Copyright 2027 by Adsumsoft. Licensed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). The full text is in [LICENSE](LICENSE).
+
+In short, you may share the project unchanged, for non-commercial purposes, if you credit Adsumsoft. You may not share modified versions without permission.
+
+This does not cover work by others: the Gradle wrapper, the libraries the app uses, and the Gemma model, which you download separately. Each has its own licence.

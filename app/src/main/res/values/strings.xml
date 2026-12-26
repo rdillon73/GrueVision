@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copyright 2027 by Adsumsoft. All rights reserved. -->
+<!-- Copyright 2027 by Adsumsoft. Licensed under CC BY-NC-ND 4.0, see LICENSE. -->
 <!-- Everything the app shows, says, or tells the model is in this file.
      To add a language, copy it to values-xx/strings.xml and translate it. See README.md. -->
 <resources>

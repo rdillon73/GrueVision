@@ -1,4 +1,4 @@
-// Copyright 2027 by Adsumsoft. All rights reserved.
+// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC-ND 4.0, see LICENSE.
 
 import java.util.Properties
 
