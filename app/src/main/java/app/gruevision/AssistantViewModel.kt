@@ -1,4 +1,4 @@
-// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC-ND 4.0, see LICENSE.
+// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
 
 package app.gruevision
 
@@ -76,6 +76,7 @@ data class Phrases(
     val importFailed: String,
     val importNoSpace: String,
     val importWrongFile: String,
+    val infoOpen: String,
 )
 
 /**
@@ -271,6 +272,15 @@ class AssistantViewModel(
         voice.cancelListening()
         voice.stopSpeaking()
         if (_state.value.isRunning) setPhase(Phase.READY)
+    }
+
+    /**
+     * The information popup has opened. It says so, because someone who touched the button by
+     * accident would otherwise not know why touching the screen no longer takes a photo.
+     */
+    fun onInfoOpened() {
+        interrupt()
+        voice.speak(phrases.infoOpen)
     }
 
     /** The user has left the app. Loading and copying continue. */

@@ -1,4 +1,4 @@
-// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC-ND 4.0, see LICENSE.
+// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
 
 package app.gruevision
 
@@ -35,7 +35,7 @@ class AssistantViewModelTest {
         "safety", "loading", "ready", "stillLoading", "looking", "checking", "noPhoto", "tooDark",
         "captureFailed", "nothingHeard", "micMissing", "speechUnavailable", "speechLanguage",
         "answerFailed", "emptyAnswer", "loadFailed", "needModel", "importing", { "$it%" },
-        "importFailed", "importNoSpace", "importWrongFile",
+        "importFailed", "importNoSpace", "importWrongFile", "infoOpen",
     )
     private val photo = Photo(byteArrayOf(1), isTooDark = false)
 
@@ -137,6 +137,17 @@ class AssistantViewModelTest {
         assistant.onPhoto(photo)
         assertEquals("New.", assistant.state.value.caption)
         assertEquals(Phase.READY, assistant.state.value.phase)
+    }
+
+    @Test
+    fun `opening the information stops the description and says so`() {
+        val assistant = ready()
+        model.answer = flow { awaitCancellation() }
+        assistant.onPhoto(photo)
+        voice.said.clear()
+        assistant.onInfoOpened()
+        assertEquals(Phase.READY, assistant.state.value.phase)
+        assertEquals(listOf("infoOpen"), voice.said)
     }
 
     @Test

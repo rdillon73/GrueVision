@@ -15,6 +15,7 @@ Photos never leave the phone: the app has no internet permission.
 | Hear a fuller description | Press **More detail** |
 | Hear the last answer again | Press **Repeat** |
 | Stop | Press **Stop**, or take a new photo |
+| Read about the app and its licence | Press the **i** button at the top left |
 
 With TalkBack on, double-tap instead of tapping. Volume up still works normally. To turn the volume down, leave the app first.
 
@@ -118,8 +119,10 @@ The app follows the phone's language. No code changes are needed.
 
 ## Copyright and licence
 
-Copyright 2027 by Adsumsoft. Licensed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). The full text is in [LICENSE](LICENSE).
+Copyright 2027 by Adsumsoft. Licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The full text is in [LICENSE](LICENSE).
 
-In short, you may share the project unchanged, for non-commercial purposes, if you credit Adsumsoft. You may not share modified versions without permission.
+In short, you may share and adapt the project for non-commercial purposes, if you credit Adsumsoft, link to the licence and say what you changed. For commercial use, please contact [Adsumsoft](https://adsumsoft.nicepage.io) first.
+
+**Building something with GrueVision?** We would love to hear about it and to be involved. Please open an issue in this repository to tell us about your project. This is a request, not a condition of the licence.
 
 This does not cover work by others: the Gradle wrapper, the libraries the app uses, and the Gemma model, which you download separately. Each has its own licence.

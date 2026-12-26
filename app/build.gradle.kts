@@ -1,4 +1,4 @@
-// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC-ND 4.0, see LICENSE.
+// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
 
 import java.util.Properties
 
@@ -24,8 +24,8 @@ android {
         minSdk = 31
         targetSdk = 36
         // Raise both for every release. Android refuses to install a lower code over a higher one.
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         // Every phone with enough memory for the model is 64-bit ARM.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -56,6 +56,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // Lets the screen tests run on a computer, without a phone.
+    testOptions { unitTests.isIncludeAndroidResources = true }
     lint { warningsAsErrors = false }
 }
 
@@ -77,4 +79,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -1,4 +1,4 @@
-// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC-ND 4.0, see LICENSE.
+// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
 
 package app.gruevision
 
@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +30,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,20 +52,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,6 +121,7 @@ class MainActivity : ComponentActivity() {
             requestPermissions()
         }
 
+        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val state by assistant.state.collectAsStateWithLifecycle()
@@ -131,6 +141,8 @@ class MainActivity : ComponentActivity() {
                     onAllowCamera = ::allowCamera,
                     onChooseModel = { pickModel.launch(arrayOf("*/*")) },
                     onRetry = assistant::retryLoading,
+                    onInfo = assistant::onInfoOpened,
+                    version = version,
                     cameraView = { CameraView(camera) },
                 )
             }
@@ -247,7 +259,8 @@ private val Panel = Color(0xE6000000)
  * The whole screen, drawn from [state] alone.
  *
  * From back to front: the camera image, an invisible layer that takes a photo wherever it is
- * touched, and at the bottom the caption and a few very large buttons.
+ * touched, at the bottom the caption and a few very large buttons, and at the top left a small
+ * button that opens [InfoDialog].
  *
  * @param busy whether there is something to stop, which turns "Repeat" into "Stop".
  * @param canSpeak false if the phone has no voice. TalkBack then announces the caption.
@@ -267,10 +280,13 @@ fun Screen(
     onAllowCamera: () -> Unit,
     onChooseModel: () -> Unit,
     onRetry: () -> Unit,
+    onInfo: () -> Unit,
+    version: String,
     cameraView: @Composable () -> Unit,
 ) {
     val cameraLabel = stringResource(R.string.ui_camera)
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    var showInfo by rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color.Black).semantics { isTraversalGroup = true }) {
         if (cameraAllowed) {
             cameraView()
             Box(
@@ -306,8 +322,85 @@ fun Screen(
                 }
             }
         }
+        InfoButton(
+            onClick = {
+                showInfo = true
+                onInfo()
+            },
+            modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp),
+        )
+    }
+    if (showInfo) InfoDialog(version, onClose = { showInfo = false })
+}
+
+/** Smaller than the other buttons, so that it is seldom touched instead of the camera view. */
+@Composable
+private fun InfoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.ui_info)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Panel)
+            .border(2.dp, Color.White, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics {
+                role = Role.Button
+                contentDescription = label
+                onClick { onClick(); true }
+                // TalkBack reads the camera view and the main buttons first.
+                traversalIndex = 1f
+            },
+    ) {
+        Text("i", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     }
 }
+
+/** Who made the app, its licence, and links. The links open in the phone's browser. */
+@Composable
+private fun InfoDialog(version: String, onClose: () -> Unit) {
+    val browser = LocalUriHandler.current
+    val github = stringResource(R.string.url_github)
+    val website = stringResource(R.string.url_website)
+    // Opening a link fails on a phone without a browser, which must not close the app.
+    fun open(address: String) {
+        runCatching { browser.openUri(address) }
+    }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1E1E1E))
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+        ) {
+            Text(
+                stringResource(R.string.info_title, version),
+                color = Color.White,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
+            InfoText(stringResource(R.string.info_designer))
+            InfoText(stringResource(R.string.info_copyright))
+            InfoText(stringResource(R.string.info_license))
+            BigButton(stringResource(R.string.info_github), onClick = { open(github) })
+            BigButton(stringResource(R.string.info_website), onClick = { open(website) })
+            ButtonFace(
+                text = stringResource(R.string.ui_close),
+                background = Yellow,
+                color = Color.Black,
+                modifier = Modifier.clickable(role = Role.Button, onClick = onClose),
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoText(text: String) =
+    Text(text, color = Color.White, fontSize = 20.sp, lineHeight = 28.sp)
 
 /** What was last said, for people with some sight. TalkBack announces it only if speech failed. */
 @Composable

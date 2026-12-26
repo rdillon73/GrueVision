@@ -1,4 +1,4 @@
-// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC-ND 4.0, see LICENSE.
+// Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
 
 package app.gruevision
 
@@ -67,6 +67,7 @@ fun Context.phrases() = Phrases(
     importFailed = getString(R.string.say_import_failed),
     importNoSpace = getString(R.string.say_import_no_space),
     importWrongFile = getString(R.string.say_import_wrong_file),
+    infoOpen = getString(R.string.say_info_open),
 )
 
 /** Describes a document chosen in Android's file picker. */
