@@ -4,9 +4,11 @@ An Android app that tells visually impaired people what is in front of them. It 
 
 Photos never leave the phone: the app has no internet permission.
 
-> **Safety:** GrueVision makes mistakes. It judges how close things are from a single photo, and it can miss obstacles. It adds to a cane, a guide dog or other mobility aid, and does not replace one.
+> **Warning: experimental software.** GrueVision can miss or misidentify objects and misjudge distances. Never use it on its own, as a substitute for a cane, a guide dog or another aid, or where there may be hazards. It is provided as is, without warranty or liability. Read the full [safety notice and disclaimer](DISCLAIMER.md).
 
 ## Using it
+
+The first time, the app shows and reads out a safety notice. Press **I understand**, or hold volume down, to accept it. At every later start it speaks a short warning.
 
 | To | Do this |
 |---|---|
@@ -33,7 +35,7 @@ If the phone has no offline speech recognition, Android may use its ordinary rec
 
 1. Copy the APK to the phone and open it. Allow installation from that source when Android asks.
 2. On a computer or the phone, download `gemma-4-E2B-it.litertlm` (2.5 GB) from [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm). Put it in the phone's Download folder.
-3. Open GrueVision, allow the camera and microphone, press **Choose model file**, and pick that file.
+3. Open GrueVision, accept the safety notice, allow the camera and microphone, press **Choose model file**, and pick that file.
 4. When the app says it is ready, delete the copy in Download to free the space.
 
 App updates keep the model, as long as they are signed with the same key. Uninstalling removes it.
@@ -107,7 +109,8 @@ A question takes the same path from step 3, without a new photo.
 
 - **Distances.** The model says "very close", "a few steps away" or "further away". It gave meters at first, but they were sometimes far off.
 - **Speed.** The model runs on the graphics processor. If that fails, it runs on the CPU, which is slower. If the graphics driver crashes the app twice, the app stays on the CPU until the next app version.
-- **Photo sharpness.** `VISUAL_TOKENS` in `VlmEngine.kt` sets how closely the model looks. 280 is a compromise; 560 reads small text better but takes longer.
+- **Photo sharpness.** `VISUAL_TOKENS` in `VlmEngine.kt` sets how closely the model looks. 280 is the most this model file supports. With 140, a computer needed about 40 percent less time for a description, but it left out more details.
+- **Measuring speed.** The **i** popup shows how long the last photo took and which processor was used.
 - **Another model.** Any `.litertlm` model that accepts images can be tried. For another runtime, such as llama.cpp, implement `SceneModel`.
 
 ## Adding a language
@@ -120,6 +123,8 @@ The app follows the phone's language. No code changes are needed.
 ## Copyright and licence
 
 Copyright 2027 by Adsumsoft. Licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The full text is in [LICENSE](LICENSE).
+
+**The project is provided as is, without warranty, and its developers are not liable for any damage arising from its use.** See [DISCLAIMER.md](DISCLAIMER.md) and section 5 of the licence.
 
 In short, you may share and adapt the project for non-commercial purposes, if you credit Adsumsoft, link to the licence and say what you changed. For commercial use, please contact [Adsumsoft](https://adsumsoft.nicepage.io) first.
 

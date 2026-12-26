@@ -1,4 +1,5 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 package app.gruevision
 
@@ -6,6 +7,7 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.edit
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -30,9 +32,27 @@ class GrueVisionApp : Application() {
         ModelStore(listOfNotNull(File(noBackupFilesDir, "models"), getExternalFilesDir(null)))
     }
 
+    val consent: Consent by lazy { SavedConsent(this) }
+
     /** A new one for each [AssistantViewModel], which releases it. */
     fun createVoice(): Voice =
         TtsSttManager(this, Locale.forLanguageTag(getString(R.string.speech_locale)))
+}
+
+/** Keeps [Consent] between starts. */
+private class SavedConsent(context: Context) : Consent {
+    private val settings = context.getSharedPreferences("consent", Context.MODE_PRIVATE)
+
+    override var isGiven: Boolean
+        get() = settings.getInt(KEY, 0) >= NOTICE_VERSION
+        set(value) = settings.edit { putInt(KEY, if (value) NOTICE_VERSION else 0) }
+
+    private companion object {
+        const val KEY = "accepted_notice"
+
+        /** Raise this when the notice changes in a way that everyone must accept again. */
+        const val NOTICE_VERSION = 1
+    }
 }
 
 /** Reads the instructions for the model in the phone's language. */
@@ -45,6 +65,8 @@ private fun Context.prompts() = Prompts(
 
 /** Reads everything the app itself says in the phone's language. */
 fun Context.phrases() = Phrases(
+    notice = getString(R.string.notice_text),
+    noticeHow = getString(R.string.say_notice_how),
     safety = getString(R.string.say_safety),
     loading = getString(R.string.say_loading),
     ready = getString(R.string.say_ready),

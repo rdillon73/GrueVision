@@ -1,8 +1,12 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 package app.gruevision
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -34,6 +38,9 @@ class ScreenTest {
     private var infos = 0
     private val opened = mutableListOf<String>()
 
+    private var accepted = 0
+    private var state by mutableStateOf(UiState(Phase.READY, "A chair is very close.", secondsToAnswer = 9.84))
+
     @Before
     fun showScreen() = compose.setContent {
         val browser = object : UriHandler {
@@ -41,11 +48,12 @@ class ScreenTest {
         }
         CompositionLocalProvider(LocalUriHandler provides browser) {
             Screen(
-                state = UiState(Phase.READY, "A chair is very close."),
+                state = state,
                 cameraAllowed = true, busy = false, canSpeak = true,
+                onReadNotice = {}, onAcceptNotice = { accepted++ },
                 onPhoto = { photos++ }, onAskStart = {}, onAskEnd = {}, onMore = {}, onRepeat = {},
                 onStop = {}, onAllowCamera = {}, onChooseModel = {}, onRetry = {},
-                onInfo = { infos++ }, version = "1.2.3", cameraView = {},
+                onInfo = { infos++ }, version = "1.2.3", modelOnGpu = false, cameraView = {},
             )
         }
     }
@@ -60,6 +68,18 @@ class ScreenTest {
     }
 
     @Test
+    fun `the safety notice hides everything else until it is accepted`() {
+        state = UiState(Phase.NOTICE)
+        compose.onNodeWithContentDescription("Camera view", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("not liable", substring = true).assertExists()
+        compose.onNodeWithText("Never use it on its own", substring = true).performTouchInput { click() }
+        assertEquals(0, accepted)
+        compose.onNodeWithText("I understand").assertIsDisplayed().performClick()
+        assertEquals(1, accepted)
+        assertEquals(0, photos)
+    }
+
+    @Test
     fun `the information button shows the credits and links, and takes no photo`() {
         compose.onNodeWithContentDescription("Information about the app").performTouchInput { click() }
         assertEquals(1, infos)
@@ -68,6 +88,7 @@ class ScreenTest {
             "GrueVision 1.2.3", "Designed by Dr. Roberto Dillon", "Copyright 2027 by Adsumsoft",
         )) compose.onNodeWithText(text).assertIsDisplayed()
         compose.onNodeWithText("CC BY-NC 4.0", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("9.8 seconds, using the main processor", substring = true).assertExists()
 
         compose.onNodeWithText("Project on GitHub").performScrollTo().performClick()
         compose.onNodeWithText("Adsumsoft website").performScrollTo().performClick()

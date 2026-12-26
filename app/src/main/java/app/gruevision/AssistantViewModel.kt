@@ -1,10 +1,13 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 package app.gruevision
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,9 +20,11 @@ import kotlinx.coroutines.launch
 
 /**
  * What the app is doing. Normally:
- * STARTING, LOADING, READY, then READY to THINKING or LISTENING and back.
+ * NOTICE (first start only), STARTING, LOADING, READY, then READY to THINKING or LISTENING and back.
  */
 enum class Phase {
+    /** Showing the safety notice, which has to be accepted once. */
+    NOTICE,
     /** Waiting for camera permission, or looking for the model file. */
     STARTING,
     /** There is no model file yet, so the user has to choose one. */
@@ -44,6 +49,8 @@ data class UiState(
     /** The latest thing said, also shown in large type. */
     val caption: String = "",
     val hasPhoto: Boolean = false,
+    /** How long the last photo took from the beep to the first sentence. Null before the first. */
+    val secondsToAnswer: Double? = null,
 ) {
     /** The model is loaded, so photos and questions are welcome. */
     val isRunning: Boolean get() = phase in setOf(Phase.READY, Phase.THINKING, Phase.LISTENING)
@@ -54,6 +61,8 @@ data class UiState(
  * that [AssistantViewModel] can be tested without a phone.
  */
 data class Phrases(
+    val notice: String,
+    val noticeHow: String,
     val safety: String,
     val loading: String,
     val ready: String,
@@ -79,6 +88,11 @@ data class Phrases(
     val infoOpen: String,
 )
 
+/** Remembers that the user has accepted the safety notice. */
+interface Consent {
+    var isGiven: Boolean
+}
+
 /**
  * Runs the conversation: photo in, speech out, question in, speech out.
  *
@@ -90,6 +104,7 @@ data class Phrases(
 class AssistantViewModel(
     private val model: SceneModel,
     private val store: ModelStore,
+    private val consent: Consent,
     private val voice: Voice,
     private val phrases: Phrases,
 ) : ViewModel() {
@@ -98,19 +113,49 @@ class AssistantViewModel(
     val state: StateFlow<UiState> = _state.asStateFlow()
     val speaking: StateFlow<Boolean> get() = voice.speaking
     val canSpeak: StateFlow<Boolean> get() = voice.canSpeak
+    val isModelOnGpu: Boolean get() = model.onGpu
 
     /** The photo being described or the question being answered. */
     private var turn: Job? = null
+
+    /** Getting the model ready while the camera takes a photo. */
+    private var preparing: Job? = null
     /** What [repeat] says. */
     private var lastAnswer = ""
     /** Whether the safety notice has been spoken since the app was opened. */
     private var introduced = false
 
+    // ---- Safety notice ----
+
+    val isNoticeAccepted: Boolean get() = consent.isGiven
+
+    /** Shows and reads out the safety notice. Nothing else works until it is accepted. */
+    fun showNotice() {
+        if (_state.value.phase != Phase.STARTING) return
+        setPhase(Phase.NOTICE)
+        readNotice()
+    }
+
+    fun readNotice() {
+        voice.stopSpeaking()
+        voice.speak(phrases.notice)
+        voice.speak(phrases.noticeHow)
+    }
+
+    fun acceptNotice() {
+        if (_state.value.phase != Phase.NOTICE) return
+        voice.stopSpeaking()
+        consent.isGiven = true
+        // The short warning would only repeat what was just accepted.
+        introduced = true
+        setPhase(Phase.STARTING)
+    }
+
     // ---- Starting up ----
 
     /** Call when the camera may be used. Safe to call again. */
     fun start() {
-        if (_state.value.phase != Phase.STARTING) return
+        if (_state.value.phase != Phase.STARTING || !consent.isGiven) return
         viewModelScope.launch {
             val file = store.find()
             if (file == null) {
@@ -194,6 +239,7 @@ class AssistantViewModel(
             return false
         }
         interrupt()
+        preparing = viewModelScope.launch { model.prepareForPhoto() }
         return true
     }
 
@@ -207,7 +253,7 @@ class AssistantViewModel(
             return
         }
         _state.update { it.copy(hasPhoto = true) }
-        runTurn(phrases.looking) { model.describe(photo.jpeg) }
+        runTurn(phrases.looking, isPhoto = true) { model.describe(photo.jpeg) }
     }
 
     fun onPhotoFailed() = say(phrases.captureFailed)
@@ -286,6 +332,7 @@ class AssistantViewModel(
     /** The user has left the app. Loading and copying continue. */
     fun onBackground() {
         if (_state.value.isRunning) interrupt()
+        if (_state.value.phase == Phase.NOTICE) voice.stopSpeaking()
     }
 
     // ---- Internals ----
@@ -293,9 +340,15 @@ class AssistantViewModel(
     /**
      * Says [opening], then speaks the model's answer sentence by sentence as it arrives.
      *
+     * @param isPhoto whether to measure the wait, see [UiState.secondsToAnswer].
      * @param answer starts the request. The model remembers the photo, so only the text is needed.
      */
-    private fun runTurn(opening: String, answer: () -> Flow<String>) {
+    private fun runTurn(
+        opening: String,
+        isPhoto: Boolean = false,
+        answer: () -> Flow<String>,
+    ) {
+        val begun = TimeSource.Monotonic.markNow()
         setPhase(Phase.THINKING)
         voice.speak(opening)
         turn = viewModelScope.launch {
@@ -306,12 +359,18 @@ class AssistantViewModel(
             fun tell(sentence: String) {
                 working.cancel()
                 voice.speak(sentence)
+                if (isPhoto && soFar.isEmpty()) {
+                    val seconds = begun.elapsedNow().toDouble(DurationUnit.SECONDS)
+                    _state.update { it.copy(secondsToAnswer = seconds) }
+                }
                 if (soFar.isNotEmpty()) soFar.append(' ')
                 soFar.append(sentence)
                 lastAnswer = soFar.toString()
                 _state.update { it.copy(caption = lastAnswer) }
             }
             try {
+                // Otherwise a late preparation could replace the conversation that starts here.
+                preparing?.join()
                 answer().collect { piece -> sentences.add(piece).forEach(::tell) }
                 sentences.finish()?.let(::tell)
                 if (soFar.isEmpty()) say(phrases.emptyAnswer)

@@ -1,4 +1,5 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 import java.util.Properties
 
@@ -24,8 +25,8 @@ android {
         minSdk = 31
         targetSdk = 36
         // Raise both for every release. Android refuses to install a lower code over a higher one.
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
         // Every phone with enough memory for the model is 64-bit ARM.
         ndk { abiFilters += "arm64-v8a" }
     }

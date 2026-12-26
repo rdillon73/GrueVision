@@ -1,4 +1,5 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 package app.gruevision
 
@@ -58,11 +59,15 @@ class VlmEngine(
 
     /** The loaded model, or null before [load]. */
     private var engine: Engine? = null
-    private var onGpu = false
+    override var onGpu = false
+        private set
     private var loadedFile: File? = null
 
     /** The running dialogue about [photo]. Null means the next request must send the photo again. */
     private var conversation: Conversation? = null
+
+    /** True if [conversation] knows the standing instructions but has not seen any photo yet. */
+    private var isBlank = false
     private var photo: ByteArray? = null
 
     /** The last answer that was not interrupted, used to rebuild a conversation. */
@@ -112,8 +117,22 @@ class VlmEngine(
         return engine
     }
 
+    override suspend fun prepareForPhoto() = withContext(dispatcher) {
+        lock.withLock {
+            val engine = engine ?: return@withLock
+            closeConversation()
+            try {
+                // Reading the instructions is a good part of the wait, and does not need the photo.
+                conversation = newConversation(engine, readInstructionsNow = true)
+                isBlank = true
+            } catch (_: Exception) {
+                // Only a head start was lost. The request itself will report any real problem.
+            }
+        }
+    }
+
     override fun describe(jpeg: ByteArray): Flow<String> = generate(QUICK_TOKENS) {
-        closeConversation()
+        useBlankConversation()
         photo = jpeg
         lastAnswer = ""
         contents(prompts.describe, withPhoto = true)
@@ -128,11 +147,11 @@ class VlmEngine(
     private fun followUp(prompt: String, maxTokens: Int): Flow<String> = generate(maxTokens) {
         checkNotNull(photo) { "There is no photo to ask about." }
         val current = conversation
-        if (current != null && current.getTokenCount() + FOLLOW_UP_RESERVE + maxTokens < CONTEXT_TOKENS) {
+        if (current != null && !isBlank && current.getTokenCount() + FOLLOW_UP_RESERVE + maxTokens < CONTEXT_TOKENS) {
             contents(prompt, withPhoto = false)
         } else {
             // The conversation was interrupted or is full: start again from the same photo.
-            closeConversation()
+            useBlankConversation()
             // Only a finished answer is worth repeating: the model would carry on from half a sentence.
             val recap = if (lastAnswer.isEmpty()) "" else "$lastAnswer\n\n"
             contents(recap + prompt, withPhoto = true)
@@ -199,13 +218,8 @@ class VlmEngine(
         }
 
         val conversation = try {
-            val current = conversation ?: engine.createConversation(
-                ConversationConfig(
-                    systemInstruction = Contents.of(prompts.system),
-                    // A low temperature keeps the model close to what it sees.
-                    samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.3),
-                )
-            ).also { conversation = it }
+            val current = conversation
+                ?: newConversation(engine, readInstructionsNow = false).also { conversation = it }
             current.sendMessageStream(Message.user(contents), callback, maxOutputToken = maxTokens)
             current
         } catch (e: Exception) {
@@ -237,15 +251,32 @@ class VlmEngine(
     /** Any failure of the model itself, as opposed to a failure in the code collecting the text. */
     private class ModelFailure(cause: Throwable) : IOException(cause.message, cause)
 
+    private fun newConversation(engine: Engine, readInstructionsNow: Boolean): Conversation =
+        engine.createConversation(
+            ConversationConfig(
+                systemInstruction = Contents.of(prompts.system),
+                // A low temperature keeps the model close to what it sees.
+                samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.3),
+                prefillPrefaceOnInit = readInstructionsNow,
+            )
+        )
+
+    /** Keeps a conversation made by [prepareForPhoto], and otherwise makes [run] start a new one. */
+    private fun useBlankConversation() {
+        if (!isBlank) closeConversation()
+        isBlank = false
+    }
+
     private fun closeConversation() {
         conversation?.close()
         conversation = null
+        isBlank = false
     }
 
     private companion object {
         /**
-         * How many tokens a photo becomes. More is sharper but slower. Gemma 4 accepts 70, 140,
-         * 280, 560 or 1120.
+         * How many tokens a photo becomes: 70, 140 or 280. More is sharper but slower. Gemma 4 can
+         * use more, but the phone version of the model stops at 280.
          */
         const val VISUAL_TOKENS = 280
 

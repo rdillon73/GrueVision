@@ -1,4 +1,5 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 package app.gruevision
 
@@ -91,7 +92,9 @@ class MainActivity : ComponentActivity() {
     private val assistant: AssistantViewModel by viewModels {
         viewModelFactory {
             initializer {
-                AssistantViewModel(app.model, app.modelStore, app.createVoice(), app.phrases())
+                AssistantViewModel(
+                    app.model, app.modelStore, app.consent, app.createVoice(), app.phrases()
+                )
             }
         }
     }
@@ -115,7 +118,9 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_MUSIC
 
-        if (isAllowed(Manifest.permission.CAMERA)) {
+        if (!assistant.isNoticeAccepted) {
+            assistant.showNotice()
+        } else if (isAllowed(Manifest.permission.CAMERA)) {
             onPermissionsKnown()
         } else if (savedInstanceState == null) {
             requestPermissions()
@@ -132,6 +137,8 @@ class MainActivity : ComponentActivity() {
                     cameraAllowed = cameraAllowed,
                     busy = speaking || state.phase == Phase.THINKING,
                     canSpeak = canSpeak,
+                    onReadNotice = assistant::readNotice,
+                    onAcceptNotice = ::acceptNotice,
                     onPhoto = ::takePhoto,
                     onAskStart = ::startQuestion,
                     onAskEnd = assistant::finishQuestion,
@@ -143,6 +150,7 @@ class MainActivity : ComponentActivity() {
                     onRetry = assistant::retryLoading,
                     onInfo = assistant::onInfoOpened,
                     version = version,
+                    modelOnGpu = assistant.isModelOnGpu,
                     cameraView = { CameraView(camera) },
                 )
             }
@@ -152,12 +160,19 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // The user may be coming back from the phone's settings.
-        if (!cameraAllowed && isAllowed(Manifest.permission.CAMERA)) onPermissionsKnown()
+        if (assistant.isNoticeAccepted && !cameraAllowed && isAllowed(Manifest.permission.CAMERA)) onPermissionsKnown()
     }
 
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) assistant.onBackground()
+    }
+
+    // ---- Safety notice ----
+
+    private fun acceptNotice() {
+        assistant.acceptNotice()
+        if (isAllowed(Manifest.permission.CAMERA)) onPermissionsKnown() else requestPermissions()
     }
 
     // ---- Permissions ----
@@ -206,12 +221,14 @@ class MainActivity : ComponentActivity() {
     // ---- Volume down: press for a photo, hold to ask ----
     //
     // The photo is taken when the key is released, because only then is it known that it was not
-    // held. Volume up is left alone, so the user can always make the voice louder.
+    // held. While the safety notice is shown, holding the key accepts it. Volume up is left alone, so the user can always make the voice louder.
 
     private var askingWithKey = false
+    private val showingNotice get() = assistant.state.value.phase == Phase.NOTICE
+    private val usesVolumeKey get() = cameraAllowed || showingNotice
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN || !cameraAllowed) {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN || !usesVolumeKey) {
             return super.onKeyDown(keyCode, event)
         }
         event.startTracking()
@@ -220,13 +237,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyLongPress(keyCode, event)
+        if (showingNotice) {
+            acceptNotice()
+            return true
+        }
         askingWithKey = true
         startQuestion()
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN || !cameraAllowed) {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN || !usesVolumeKey) {
             return super.onKeyUp(keyCode, event)
         }
         when {
@@ -271,6 +292,8 @@ fun Screen(
     cameraAllowed: Boolean,
     busy: Boolean,
     canSpeak: Boolean,
+    onReadNotice: () -> Unit,
+    onAcceptNotice: () -> Unit,
     onPhoto: () -> Unit,
     onAskStart: () -> Unit,
     onAskEnd: () -> Unit,
@@ -282,8 +305,13 @@ fun Screen(
     onRetry: () -> Unit,
     onInfo: () -> Unit,
     version: String,
+    modelOnGpu: Boolean,
     cameraView: @Composable () -> Unit,
 ) {
+    if (state.phase == Phase.NOTICE) {
+        NoticeScreen(onReadNotice, onAcceptNotice)
+        return
+    }
     val cameraLabel = stringResource(R.string.ui_camera)
     var showInfo by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black).semantics { isTraversalGroup = true }) {
@@ -330,7 +358,45 @@ fun Screen(
             modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp),
         )
     }
-    if (showInfo) InfoDialog(version, onClose = { showInfo = false })
+    if (showInfo) {
+        InfoDialog(version, state.secondsToAnswer, modelOnGpu, onClose = { showInfo = false })
+    }
+}
+
+/** The safety notice. It fills the screen, so it cannot be mistaken for a passing message. */
+@Composable
+private fun NoticeScreen(onRead: () -> Unit, onAccept: () -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .safeDrawingPadding()
+            .padding(12.dp),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(8.dp),
+        ) {
+            Text(
+                stringResource(R.string.notice_title),
+                color = Yellow,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
+            InfoText(stringResource(R.string.notice_text))
+        }
+        BigButton(stringResource(R.string.ui_repeat), onRead)
+        ButtonFace(
+            text = stringResource(R.string.notice_accept),
+            background = Yellow,
+            color = Color.Black,
+            modifier = Modifier
+                .heightIn(min = 120.dp)
+                .clickable(role = Role.Button, onClick = onAccept),
+        )
+    }
 }
 
 /** Smaller than the other buttons, so that it is seldom touched instead of the camera view. */
@@ -359,7 +425,12 @@ private fun InfoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 /** Who made the app, its licence, and links. The links open in the phone's browser. */
 @Composable
-private fun InfoDialog(version: String, onClose: () -> Unit) {
+private fun InfoDialog(
+    version: String,
+    secondsToAnswer: Double?,
+    modelOnGpu: Boolean,
+    onClose: () -> Unit,
+) {
     val browser = LocalUriHandler.current
     val github = stringResource(R.string.url_github)
     val website = stringResource(R.string.url_website)
@@ -386,6 +457,13 @@ private fun InfoDialog(version: String, onClose: () -> Unit) {
             InfoText(stringResource(R.string.info_designer))
             InfoText(stringResource(R.string.info_copyright))
             InfoText(stringResource(R.string.info_license))
+            InfoText(stringResource(R.string.info_disclaimer))
+            if (secondsToAnswer != null) {
+                val processor = if (modelOnGpu) R.string.info_gpu else R.string.info_cpu
+                InfoText(
+                    stringResource(R.string.info_speed, secondsToAnswer, stringResource(processor))
+                )
+            }
             BigButton(stringResource(R.string.info_github), onClick = { open(github) })
             BigButton(stringResource(R.string.info_website), onClick = { open(website) })
             ButtonFace(

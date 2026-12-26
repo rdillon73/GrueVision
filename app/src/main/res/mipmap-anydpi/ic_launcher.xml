@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE. -->
+<!-- Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+     Provided as is, without warranty or liability, see DISCLAIMER.md. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@android:color/black" />
     <foreground android:drawable="@drawable/ic_eye" />

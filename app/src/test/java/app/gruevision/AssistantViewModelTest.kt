@@ -1,4 +1,5 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 package app.gruevision
 
@@ -31,7 +32,9 @@ class AssistantViewModelTest {
 
     private val voice = FakeVoice()
     private val model = FakeModel()
+    private val consent = object : Consent { override var isGiven = true }
     private val phrases = Phrases(
+        "notice", "noticeHow",
         "safety", "loading", "ready", "stillLoading", "looking", "checking", "noPhoto", "tooDark",
         "captureFailed", "nothingHeard", "micMissing", "speechUnavailable", "speechLanguage",
         "answerFailed", "emptyAnswer", "loadFailed", "needModel", "importing", { "$it%" },
@@ -39,7 +42,7 @@ class AssistantViewModelTest {
     )
     private val photo = Photo(byteArrayOf(1), isTooDark = false)
 
-    private fun assistant() = AssistantViewModel(model, ModelStore(listOf(temp.root)), voice, phrases)
+    private fun assistant() = AssistantViewModel(model, ModelStore(listOf(temp.root)), consent, voice, phrases)
 
     private fun ready(): AssistantViewModel {
         File(temp.root, "m.litertlm").writeText("LITERTLM")
@@ -48,6 +51,41 @@ class AssistantViewModelTest {
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `does nothing until the safety notice is accepted`() {
+        File(temp.root, "m.litertlm").writeText("LITERTLM")
+        consent.isGiven = false
+        val assistant = assistant()
+        assistant.start()
+        assertEquals(Phase.STARTING, assistant.state.value.phase)
+
+        assistant.showNotice()
+        assistant.start()
+        assertEquals(Phase.NOTICE, assistant.state.value.phase)
+        assertFalse(assistant.beginPhoto())
+        assertEquals(listOf("notice", "noticeHow"), voice.said)
+
+        voice.said.clear()
+        assistant.acceptNotice()
+        assertTrue(consent.isGiven)
+        assistant.start()
+        assertEquals(Phase.READY, assistant.state.value.phase)
+        assertEquals(listOf("loading", "ready"), voice.said)
+    }
+
+    @Test
+    fun `gets the model ready before the photo and measures the wait`() {
+        val assistant = ready()
+        val prepared = CompletableDeferred<Unit>()
+        model.preparation = prepared
+        assistant.beginPhoto()
+        assistant.onPhoto(photo)
+        assertEquals(listOf("looking"), voice.said)
+        prepared.complete(Unit)
+        assertEquals(listOf("looking", "Fine."), voice.said)
+        assertTrue(assistant.state.value.secondsToAnswer != null)
+    }
 
     @Test
     fun `asks for the model when there is none`() {
@@ -169,6 +207,9 @@ class AssistantViewModelTest {
         var loadError: Exception? = null
         var answer: Flow<String> = flowOf("Fine.")
         var lastQuestion = ""
+        var preparation = CompletableDeferred(Unit)
+        override val onGpu = true
+        override suspend fun prepareForPhoto() = preparation.await()
         override suspend fun load(modelFile: File) { loadError?.let { throw it } }
         override fun describe(jpeg: ByteArray) = answer
         override fun ask(question: String) = answer.also { lastQuestion = question }

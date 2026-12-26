@@ -1,4 +1,5 @@
 // Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+// Provided as is, without warranty or liability, see DISCLAIMER.md.
 
 package app.gruevision
 
@@ -13,6 +14,15 @@ import kotlinx.coroutines.flow.Flow
 interface SceneModel {
     /** Loads the model. Slow. Does nothing if [modelFile] is already loaded. */
     suspend fun load(modelFile: File)
+
+    /** True if the model runs on the graphics processor, false if on the slower CPU. */
+    val onGpu: Boolean
+
+    /**
+     * Gets ready for a new photo while the camera is still taking it, so the description starts
+     * sooner. Optional. The last photo is kept until [describe] is called.
+     */
+    suspend fun prepareForPhoto()
 
     /**
      * Forgets the previous photo, starts a conversation about [jpeg] and streams the description.

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE. -->
+<!-- Copyright 2027 by Adsumsoft. Licensed under CC BY-NC 4.0, see LICENSE.
+     Provided as is, without warranty or liability, see DISCLAIMER.md. -->
 <!-- Everything the app shows, says, or tells the model is in this file.
      To add a language, copy it to values-xx/strings.xml and translate it. See README.md. -->
 <resources>
@@ -8,10 +9,17 @@
     <!-- Language used for speaking and listening, as a BCP 47 tag. -->
     <string name="speech_locale">en-US</string>
 
+    <!-- Safety notice, shown and read aloud before first use. Keep it in line with DISCLAIMER.md.
+         If its meaning changes, raise NOTICE_VERSION in GrueVisionApp.kt. -->
+    <string name="notice_title">Safety notice</string>
+    <string name="notice_text">GrueVision is an experimental project. It can miss or misidentify objects, people and obstacles, and it can misjudge distances.\n\nNever use it on its own. It does not replace a cane, a guide dog, a sighted person or any other aid.\n\nDo not use it where there may be hazards, such as traffic, stairs, drops, water, railway platforms, building sites or machinery.\n\nThe app is provided as is, without any warranty. To the extent the law allows, its developers are not liable for any harm or damage arising from its use.</string>
+    <string name="notice_accept">I understand</string>
+
     <!-- Spoken status -->
     <string name="say_loading">Getting ready. This can take a minute the first time.</string>
     <string name="say_ready">Ready. Tap anywhere, or press volume down, to take a photo.</string>
-    <string name="say_safety">GrueVision can make mistakes, and it can misjudge how close things are. Keep using your cane, guide dog or other aid.</string>
+    <string name="say_safety">Warning. GrueVision is experimental. It can miss or misidentify objects, and misjudge distances. Never rely on it alone, and never use it where there may be hazards. Keep using your cane, guide dog or other aid.</string>
+    <string name="say_notice_how">To hear this again, press Repeat. To accept this and continue, press the large yellow button at the bottom of the screen, or hold volume down.</string>
     <string name="say_still_loading">Still getting ready. Please wait.</string>
     <string name="say_looking">Looking.</string>
     <string name="say_checking">Checking.</string>
@@ -54,6 +62,10 @@
     <string name="info_designer">Designed by Dr. Roberto Dillon</string>
     <string name="info_copyright">Copyright 2027 by Adsumsoft</string>
     <string name="info_license">Licensed under CC BY-NC 4.0. You may share and adapt this project for non-commercial purposes if you credit Adsumsoft.</string>
+    <string name="info_disclaimer">Experimental software, provided as is, without warranty or liability. Do not rely on it for your safety.</string>
+    <string name="info_speed">Last photo: first words after %1$.1f seconds, using the %2$s.</string>
+    <string name="info_gpu">graphics processor</string>
+    <string name="info_cpu">main processor</string>
     <string name="info_github">Project on GitHub</string>
     <string name="info_website">Adsumsoft website</string>
     <string name="url_github" translatable="false">https://github.com/rdillon73/GrueVision</string>
