@@ -32,17 +32,21 @@ class AssistantViewModelTest {
 
     private val voice = FakeVoice()
     private val model = FakeModel()
-    private val consent = object : Consent { override var isGiven = true }
+    private val settings = object : Settings {
+        override var isNoticeAccepted = true
+        override var fasterAnswers = false
+    }
     private val phrases = Phrases(
         "notice", "noticeHow",
         "safety", "loading", "ready", "stillLoading", "looking", "checking", "noPhoto", "tooDark",
         "captureFailed", "nothingHeard", "micMissing", "speechUnavailable", "speechLanguage",
         "answerFailed", "emptyAnswer", "loadFailed", "needModel", "importing", { "$it%" },
         "importFailed", "importNoSpace", "importWrongFile", "infoOpen",
+        "fasterOn", "fasterOff", "fasterFailed",
     )
     private val photo = Photo(byteArrayOf(1), isTooDark = false)
 
-    private fun assistant() = AssistantViewModel(model, ModelStore(listOf(temp.root)), consent, voice, phrases)
+    private fun assistant() = AssistantViewModel(model, ModelStore(listOf(temp.root)), settings, voice, phrases)
 
     private fun ready(): AssistantViewModel {
         File(temp.root, "m.litertlm").writeText("LITERTLM")
@@ -55,7 +59,7 @@ class AssistantViewModelTest {
     @Test
     fun `does nothing until the safety notice is accepted`() {
         File(temp.root, "m.litertlm").writeText("LITERTLM")
-        consent.isGiven = false
+        settings.isNoticeAccepted = false
         val assistant = assistant()
         assistant.start()
         assertEquals(Phase.STARTING, assistant.state.value.phase)
@@ -68,7 +72,7 @@ class AssistantViewModelTest {
 
         voice.said.clear()
         assistant.acceptNotice()
-        assertTrue(consent.isGiven)
+        assertTrue(settings.isNoticeAccepted)
         assistant.start()
         assertEquals(Phase.READY, assistant.state.value.phase)
         assertEquals(listOf("loading", "ready"), voice.said)
@@ -84,7 +88,38 @@ class AssistantViewModelTest {
         assertEquals(listOf("looking"), voice.said)
         prepared.complete(Unit)
         assertEquals(listOf("looking", "Fine."), voice.said)
-        assertTrue(assistant.state.value.secondsToAnswer != null)
+        assertTrue(checkNotNull(assistant.state.value.timing).secondsToEnd != null)
+    }
+
+    @Test
+    fun `faster answers are off at first, and remembered once switched on`() {
+        val assistant = ready()
+        assertFalse(assistant.state.value.fasterAnswers)
+        assertFalse(model.fasterAnswers)
+        assistant.setFasterAnswers(true)
+        assertTrue(settings.fasterAnswers)
+        assertTrue(model.fasterAnswers)
+        assertEquals(listOf("fasterOn"), voice.said)
+
+        model.fasterAnswers = false
+        val restarted = ready()
+        assertTrue(restarted.state.value.fasterAnswers)
+        assertTrue(model.fasterAnswers)
+    }
+
+    @Test
+    fun `switches faster answers off when the model gave up on them`() {
+        val assistant = ready()
+        assistant.setFasterAnswers(true)
+        voice.said.clear()
+        model.answer = flow {
+            model.fasterAnswers = false
+            emit("A chair.")
+        }
+        assistant.onPhoto(photo)
+        assertEquals(listOf("looking", "A chair.", "fasterFailed"), voice.said)
+        assertFalse(assistant.state.value.fasterAnswers)
+        assertFalse(settings.fasterAnswers)
     }
 
     @Test
@@ -209,6 +244,7 @@ class AssistantViewModelTest {
         var lastQuestion = ""
         var preparation = CompletableDeferred(Unit)
         override val onGpu = true
+        override var fasterAnswers = false
         override suspend fun prepareForPhoto() = preparation.await()
         override suspend fun load(modelFile: File) { loadError?.let { throw it } }
         override fun describe(jpeg: ByteArray) = answer

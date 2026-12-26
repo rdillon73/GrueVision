@@ -15,6 +15,8 @@ import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,11 +39,11 @@ import kotlinx.coroutines.withContext
  * `litertlm-jvm` library, which is a quick way to try changes to the prompts.
  *
  * How a request flows: [describe], [ask] and [describeInDetail] build a prompt, [generate] takes
- * the lock and handles a failing GPU, and [run] talks to LiteRT-LM and turns its callbacks into a
+ * the lock and falls back to safer settings if needed, and [run] talks to LiteRT-LM and turns its callbacks into a
  * stream of text.
  *
  * @param workDir a private, writable folder for compiled model caches.
- * @param appVersion a new version gives the graphics processor another chance, see [GpuGuard].
+ * @param appVersion a new version gives the graphics processor another chance, see [CrashGuard].
  */
 @OptIn(ExperimentalApi::class)
 class VlmEngine(
@@ -53,7 +55,14 @@ class VlmEngine(
 
     /** Held while native code runs. The native conversation allows only one request at a time. */
     private val lock = Mutex()
-    private val gpuGuard = GpuGuard(workDir, appVersion)
+
+    /** After two crashes, the slower but dependable CPU is used until the next app version. */
+    private val gpuGuard = CrashGuard(File(workDir, "gpu_attempts_$appVersion"), maxAttempts = 2)
+
+    /** One crash is enough to switch faster answers off, before the GPU gets the blame. */
+    private val fasterGuard = CrashGuard(File(workDir, "faster_attempts"), maxAttempts = 1)
+
+    @Volatile override var fasterAnswers = false
 
     // Everything below is only touched while [lock] is held.
 
@@ -68,6 +77,9 @@ class VlmEngine(
 
     /** True if [conversation] knows the standing instructions but has not seen any photo yet. */
     private var isBlank = false
+
+    /** Whether [conversation] was made with [fasterAnswers] on. */
+    private var isFaster = false
     private var photo: ByteArray? = null
 
     /** The last answer that was not interrupted, used to rebuild a conversation. */
@@ -76,6 +88,10 @@ class VlmEngine(
     override suspend fun load(modelFile: File) = withContext(dispatcher) {
         lock.withLock {
             if (engine != null && loadedFile == modelFile) return@withLock
+            if (!fasterGuard.mayTry()) {
+                fasterAnswers = false
+                fasterGuard.clear()
+            }
             closeConversation()
             engine?.close()
             engine = null
@@ -84,13 +100,13 @@ class VlmEngine(
             // LiteRT-LM reads this global setting when the engine is created.
             ExperimentalFlags.visualTokenBudget = VISUAL_TOKENS
 
-            engine = if (gpuGuard.mayTryGpu()) {
-                gpuGuard.beforeGpu()
+            engine = if (gpuGuard.mayTry()) {
+                gpuGuard.before()
                 try {
                     start(modelFile, Backend.GPU())
                 } catch (_: Exception) {
                     // The GPU refused politely, so there was no crash to remember.
-                    gpuGuard.gpuDidNotCrash()
+                    gpuGuard.clear()
                     start(modelFile, Backend.CPU())
                 }
             } else {
@@ -167,25 +183,35 @@ class VlmEngine(
         }
 
     /**
-     * Runs one request, and repeats it on the CPU if the GPU fails before saying anything.
+     * Runs one request. If it fails before saying anything, repeats it with safer settings: first
+     * without [fasterAnswers], then on the CPU.
      *
      * @param prepare builds the message. It is called with the lock held, just before the request,
-     *   and again for the repeat, because by then the conversation has to be rebuilt.
+     *   and again for each repeat, because by then the conversation has to be rebuilt.
      */
     private fun generate(maxTokens: Int, prepare: () -> Contents): Flow<String> = flow {
         lock.withLock {
             var started = false
             val forward: suspend (String) -> Unit = { started = true; emit(it) }
-            try {
-                run(prepare(), maxTokens, forward)
-            } catch (e: ModelFailure) {
-                // Some graphics drivers load the model and then fail on the first photo.
-                if (started || !onGpu) throw e
-                gpuGuard.block()
-                engine?.close()
-                engine = null
-                engine = start(checkNotNull(loadedFile), Backend.CPU())
-                run(prepare(), maxTokens, forward)
+            while (true) {
+                try {
+                    run(prepare(), maxTokens, forward)
+                    return@withLock
+                } catch (e: ModelFailure) {
+                    if (started) throw e
+                    if (isFaster) {
+                        fasterAnswers = false
+                        isFaster = false
+                    } else if (onGpu) {
+                        // Some graphics drivers load the model and then fail on the first photo.
+                        gpuGuard.block()
+                        engine?.close()
+                        engine = null
+                        engine = start(checkNotNull(loadedFile), Backend.CPU())
+                    } else {
+                        throw e
+                    }
+                }
             }
         }
     }.flowOn(dispatcher)
@@ -220,9 +246,11 @@ class VlmEngine(
         val conversation = try {
             val current = conversation
                 ?: newConversation(engine, readInstructionsNow = false).also { conversation = it }
+            if (isFaster) fasterGuard.before()
             current.sendMessageStream(Message.user(contents), callback, maxOutputToken = maxTokens)
             current
         } catch (e: Exception) {
+            if (isFaster) fasterGuard.clear()
             closeConversation()
             throw ModelFailure(e)
         }
@@ -236,7 +264,7 @@ class VlmEngine(
             }
             completed = true
             lastAnswer = answer.toString()
-            gpuGuard.gpuDidNotCrash()
+            if (onGpu) gpuGuard.clear()
         } finally {
             // Closing or reusing a conversation while native code is still working on it crashes,
             // so always wait for the native side to stop.
@@ -244,6 +272,7 @@ class VlmEngine(
                 if (!finished.isCompleted) conversation.cancelProcess()
                 finished.await()
             }
+            if (isFaster) fasterGuard.clear()
             if (!completed) closeConversation()
         }
     }
@@ -251,15 +280,28 @@ class VlmEngine(
     /** Any failure of the model itself, as opposed to a failure in the code collecting the text. */
     private class ModelFailure(cause: Throwable) : IOException(cause.message, cause)
 
-    private fun newConversation(engine: Engine, readInstructionsNow: Boolean): Conversation =
-        engine.createConversation(
-            ConversationConfig(
-                systemInstruction = Contents.of(prompts.system),
-                // A low temperature keeps the model close to what it sees.
-                samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.3),
-                prefillPrefaceOnInit = readInstructionsNow,
+    private fun newConversation(engine: Engine, readInstructionsNow: Boolean): Conversation {
+        isFaster = fasterAnswers
+        if (isFaster) fasterGuard.before()
+        try {
+            return engine.createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(prompts.system),
+                    // A low temperature keeps the model close to what it sees.
+                    samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.3),
+                    prefillPrefaceOnInit = readInstructionsNow,
+                    // A small helper guesses several words ahead and the model checks them in one
+                    // go. Wrong guesses are thrown away, so the quality stays the same. ADAPTIVE
+                    // stops guessing while that is not faster.
+                    speculativeDecodingConfig =
+                        if (isFaster) SpeculativeDecodingConfig(SpeculativeDecodingMode.ADAPTIVE)
+                        else null,
+                )
             )
-        )
+        } finally {
+            if (isFaster) fasterGuard.clear()
+        }
+    }
 
     /** Keeps a conversation made by [prepareForPhoto], and otherwise makes [run] start a new one. */
     private fun useBlankConversation() {
@@ -293,44 +335,34 @@ class VlmEngine(
 }
 
 /**
- * Stops using the graphics processor after it has repeatedly killed the app.
+ * Remembers that something risky was started and never finished, because the whole app crashed.
  *
- * On some phones the graphics driver crashes the whole process, which cannot be caught. A marker
- * file is written before the GPU is first used and removed once an answer has completed. If the
- * marker survives twice, the app uses the slower but dependable CPU.
+ * Graphics drivers and other native code can kill the process, which cannot be caught. So a marker
+ * file is written just before the risky step, and removed once it is over. If the app starts and
+ * finds the marker [maxAttempts] times, that step is best avoided on this phone.
  */
-class GpuGuard(private val dir: File, appVersion: String) {
-    private val marker = File(dir, "gpu_attempts_$appVersion")
+class CrashGuard(private val marker: File, private val maxAttempts: Int) {
 
-    /** Decided once at start-up, so that this run's own marker does not count against it. */
-    private var blocked = !mayTryGpu()
-
-    /** How many times the GPU was started without a completed answer afterwards. */
+    /** How many times the step was started without coming to an end. */
     private fun attempts(): Int =
         if (marker.exists()) marker.readText().trim().toIntOrNull() ?: 0 else 0
 
-    fun mayTryGpu(): Boolean = attempts() < MAX_ATTEMPTS
+    fun mayTry(): Boolean = attempts() < maxAttempts
 
-    /** Leaves the marker behind. Call just before the GPU is used. */
-    fun beforeGpu() {
-        dir.mkdirs()
+    /** Leaves the marker behind. Call just before the risky step. */
+    fun before() {
+        marker.parentFile?.mkdirs()
         marker.writeText((attempts() + 1).toString())
     }
 
-    /** Uses the CPU from now on. */
-    fun block() {
-        dir.mkdirs()
-        marker.writeText(MAX_ATTEMPTS.toString())
-        blocked = true
-    }
-
-    /** Has no effect once the GPU is blocked, so a good answer from the CPU does not unblock it. */
-    fun gpuDidNotCrash() {
-        if (blocked) return
+    /** The step is over and the app is still alive. */
+    fun clear() {
         marker.delete()
     }
 
-    private companion object {
-        const val MAX_ATTEMPTS = 2
+    /** Avoids the step from now on, without waiting for more crashes. */
+    fun block() {
+        marker.parentFile?.mkdirs()
+        marker.writeText(maxAttempts.toString())
     }
 }

@@ -32,23 +32,29 @@ class GrueVisionApp : Application() {
         ModelStore(listOfNotNull(File(noBackupFilesDir, "models"), getExternalFilesDir(null)))
     }
 
-    val consent: Consent by lazy { SavedConsent(this) }
+    val settings: Settings by lazy { SavedSettings(this) }
 
     /** A new one for each [AssistantViewModel], which releases it. */
     fun createVoice(): Voice =
         TtsSttManager(this, Locale.forLanguageTag(getString(R.string.speech_locale)))
 }
 
-/** Keeps [Consent] between starts. */
-private class SavedConsent(context: Context) : Consent {
-    private val settings = context.getSharedPreferences("consent", Context.MODE_PRIVATE)
+/** Keeps [Settings] in the app's private storage. */
+private class SavedSettings(context: Context) : Settings {
+    // The name dates from when this only held the consent. A new name would lose what is saved.
+    private val saved = context.getSharedPreferences("consent", Context.MODE_PRIVATE)
 
-    override var isGiven: Boolean
-        get() = settings.getInt(KEY, 0) >= NOTICE_VERSION
-        set(value) = settings.edit { putInt(KEY, if (value) NOTICE_VERSION else 0) }
+    override var isNoticeAccepted: Boolean
+        get() = saved.getInt(NOTICE, 0) >= NOTICE_VERSION
+        set(value) = saved.edit { putInt(NOTICE, if (value) NOTICE_VERSION else 0) }
+
+    override var fasterAnswers: Boolean
+        get() = saved.getBoolean(FASTER, false)
+        set(value) = saved.edit { putBoolean(FASTER, value) }
 
     private companion object {
-        const val KEY = "accepted_notice"
+        const val NOTICE = "accepted_notice"
+        const val FASTER = "faster_answers"
 
         /** Raise this when the notice changes in a way that everyone must accept again. */
         const val NOTICE_VERSION = 1
@@ -90,6 +96,9 @@ fun Context.phrases() = Phrases(
     importNoSpace = getString(R.string.say_import_no_space),
     importWrongFile = getString(R.string.say_import_wrong_file),
     infoOpen = getString(R.string.say_info_open),
+    fasterOn = getString(R.string.say_faster_on),
+    fasterOff = getString(R.string.say_faster_off),
+    fasterFailed = getString(R.string.say_faster_failed),
 )
 
 /** Describes a document chosen in Android's file picker. */

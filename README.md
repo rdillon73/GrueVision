@@ -18,6 +18,7 @@ The first time, the app shows and reads out a safety notice. Press **I understan
 | Hear the last answer again | Press **Repeat** |
 | Stop | Press **Stop**, or take a new photo |
 | Read about the app and its licence | Press the **i** button at the top left |
+| Try faster answers on a slow phone | Press **i** and turn on **Faster answers** |
 
 With TalkBack on, double-tap instead of tapping. Volume up still works normally. To turn the volume down, leave the app first.
 
@@ -110,7 +111,9 @@ A question takes the same path from step 3, without a new photo.
 - **Distances.** The model says "very close", "a few steps away" or "further away". It gave meters at first, but they were sometimes far off.
 - **Speed.** The model runs on the graphics processor. If that fails, it runs on the CPU, which is slower. If the graphics driver crashes the app twice, the app stays on the CPU until the next app version.
 - **Photo sharpness.** `VISUAL_TOKENS` in `VlmEngine.kt` sets how closely the model looks. 280 is the most this model file supports. With 140, a computer needed about 40 percent less time for a description, but it left out more details.
-- **Measuring speed.** The **i** popup shows how long the last photo took and which processor was used.
+- **Faster answers.** The switch in the **i** popup turns on speculative decoding: a small helper guesses several words ahead and the model checks them in one go. It should not change the quality. It is off by default, because it needs more memory and does not help on every phone. If it fails or crashes the app, the app turns it off by itself.
+- **Measuring speed.** The **i** popup shows how long the last photo took and which settings were used.
+- **Library licences.** The build makes the list behind **Open-source licenses** from the real dependencies. It stops if a library from a new publisher appears, so that someone checks its licence.
 - **Another model.** Any `.litertlm` model that accepts images can be tried. For another runtime, such as llama.cpp, implement `SceneModel`.
 
 ## Adding a language

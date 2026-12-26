@@ -19,6 +19,13 @@ interface SceneModel {
     val onGpu: Boolean
 
     /**
+     * Whether to use a quicker way of writing answers, from the next photo on. It is meant for
+     * slower phones, and needs a little more memory. The model switches this off by itself if it
+     * does not work on this phone.
+     */
+    var fasterAnswers: Boolean
+
+    /**
      * Gets ready for a new photo while the camera is still taking it, so the description starts
      * sooner. Optional. The last photo is kept until [describe] is called.
      */

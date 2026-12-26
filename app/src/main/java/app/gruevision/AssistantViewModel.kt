@@ -43,14 +43,25 @@ enum class Phase {
     LISTENING,
 }
 
+/** How long the last photo took, counted from the beep, and which settings were used. */
+data class PhotoTiming(
+    val secondsToFirstWords: Double,
+    /** Null if the description was interrupted or is still going on. */
+    val secondsToEnd: Double?,
+    val onGpu: Boolean,
+    val fasterAnswers: Boolean,
+)
+
 /** Everything the screen needs to draw itself. */
 data class UiState(
     val phase: Phase = Phase.STARTING,
     /** The latest thing said, also shown in large type. */
     val caption: String = "",
     val hasPhoto: Boolean = false,
-    /** How long the last photo took from the beep to the first sentence. Null before the first. */
-    val secondsToAnswer: Double? = null,
+    /** Null before the first photo. */
+    val timing: PhotoTiming? = null,
+    /** The switch in the information popup, see [SceneModel.fasterAnswers]. */
+    val fasterAnswers: Boolean = false,
 ) {
     /** The model is loaded, so photos and questions are welcome. */
     val isRunning: Boolean get() = phase in setOf(Phase.READY, Phase.THINKING, Phase.LISTENING)
@@ -86,11 +97,18 @@ data class Phrases(
     val importNoSpace: String,
     val importWrongFile: String,
     val infoOpen: String,
+    val fasterOn: String,
+    val fasterOff: String,
+    val fasterFailed: String,
 )
 
-/** Remembers that the user has accepted the safety notice. */
-interface Consent {
-    var isGiven: Boolean
+/** What the app remembers between starts. */
+interface Settings {
+    /** The user has accepted the safety notice. */
+    var isNoticeAccepted: Boolean
+
+    /** The switch in the information popup. Off unless the user turns it on. */
+    var fasterAnswers: Boolean
 }
 
 /**
@@ -104,16 +122,15 @@ interface Consent {
 class AssistantViewModel(
     private val model: SceneModel,
     private val store: ModelStore,
-    private val consent: Consent,
+    private val settings: Settings,
     private val voice: Voice,
     private val phrases: Phrases,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(UiState())
+    private val _state = MutableStateFlow(UiState(fasterAnswers = settings.fasterAnswers))
     val state: StateFlow<UiState> = _state.asStateFlow()
     val speaking: StateFlow<Boolean> get() = voice.speaking
     val canSpeak: StateFlow<Boolean> get() = voice.canSpeak
-    val isModelOnGpu: Boolean get() = model.onGpu
 
     /** The photo being described or the question being answered. */
     private var turn: Job? = null
@@ -127,7 +144,7 @@ class AssistantViewModel(
 
     // ---- Safety notice ----
 
-    val isNoticeAccepted: Boolean get() = consent.isGiven
+    val isNoticeAccepted: Boolean get() = settings.isNoticeAccepted
 
     /** Shows and reads out the safety notice. Nothing else works until it is accepted. */
     fun showNotice() {
@@ -145,7 +162,7 @@ class AssistantViewModel(
     fun acceptNotice() {
         if (_state.value.phase != Phase.NOTICE) return
         voice.stopSpeaking()
-        consent.isGiven = true
+        settings.isNoticeAccepted = true
         // The short warning would only repeat what was just accepted.
         introduced = true
         setPhase(Phase.STARTING)
@@ -155,7 +172,7 @@ class AssistantViewModel(
 
     /** Call when the camera may be used. Safe to call again. */
     fun start() {
-        if (_state.value.phase != Phase.STARTING || !consent.isGiven) return
+        if (_state.value.phase != Phase.STARTING || !settings.isNoticeAccepted) return
         viewModelScope.launch {
             val file = store.find()
             if (file == null) {
@@ -215,9 +232,11 @@ class AssistantViewModel(
         say(phrases.loading)
         val working = playWorkingSounds()
         try {
+            model.fasterAnswers = settings.fasterAnswers
             model.load(file)
             setPhase(Phase.READY)
             say(phrases.ready)
+            noticeFasterAnswersFailed()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -329,6 +348,23 @@ class AssistantViewModel(
         voice.speak(phrases.infoOpen)
     }
 
+    /** Turns faster answers on or off. It takes effect with the next photo. */
+    fun setFasterAnswers(on: Boolean) {
+        settings.fasterAnswers = on
+        model.fasterAnswers = on
+        _state.update { it.copy(fasterAnswers = on) }
+        voice.stopSpeaking()
+        voice.speak(if (on) phrases.fasterOn else phrases.fasterOff)
+    }
+
+    /** If the model has switched faster answers off by itself, updates the switch and says so. */
+    private fun noticeFasterAnswersFailed() {
+        if (!_state.value.fasterAnswers || model.fasterAnswers) return
+        settings.fasterAnswers = false
+        _state.update { it.copy(fasterAnswers = false) }
+        voice.speak(phrases.fasterFailed)
+    }
+
     /** The user has left the app. Loading and copying continue. */
     fun onBackground() {
         if (_state.value.isRunning) interrupt()
@@ -340,7 +376,7 @@ class AssistantViewModel(
     /**
      * Says [opening], then speaks the model's answer sentence by sentence as it arrives.
      *
-     * @param isPhoto whether to measure the wait, see [UiState.secondsToAnswer].
+     * @param isPhoto whether to measure the wait, see [PhotoTiming].
      * @param answer starts the request. The model remembers the photo, so only the text is needed.
      */
     private fun runTurn(
@@ -349,6 +385,7 @@ class AssistantViewModel(
         answer: () -> Flow<String>,
     ) {
         val begun = TimeSource.Monotonic.markNow()
+        fun seconds() = begun.elapsedNow().toDouble(DurationUnit.SECONDS)
         setPhase(Phase.THINKING)
         voice.speak(opening)
         turn = viewModelScope.launch {
@@ -360,8 +397,8 @@ class AssistantViewModel(
                 working.cancel()
                 voice.speak(sentence)
                 if (isPhoto && soFar.isEmpty()) {
-                    val seconds = begun.elapsedNow().toDouble(DurationUnit.SECONDS)
-                    _state.update { it.copy(secondsToAnswer = seconds) }
+                    val timing = PhotoTiming(seconds(), null, model.onGpu, model.fasterAnswers)
+                    _state.update { it.copy(timing = timing) }
                 }
                 if (soFar.isNotEmpty()) soFar.append(' ')
                 soFar.append(sentence)
@@ -373,7 +410,13 @@ class AssistantViewModel(
                 preparing?.join()
                 answer().collect { piece -> sentences.add(piece).forEach(::tell) }
                 sentences.finish()?.let(::tell)
-                if (soFar.isEmpty()) say(phrases.emptyAnswer)
+                if (soFar.isEmpty()) {
+                    say(phrases.emptyAnswer)
+                } else if (isPhoto) {
+                    val end = seconds()
+                    _state.update { it.copy(timing = it.timing?.copy(secondsToEnd = end)) }
+                }
+                noticeFasterAnswersFailed()
                 setPhase(Phase.READY)
             } catch (e: CancellationException) {
                 throw e

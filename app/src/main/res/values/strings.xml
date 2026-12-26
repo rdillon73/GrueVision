@@ -42,6 +42,9 @@
     <string name="say_need_camera">GrueVision needs the camera to see. Press the allow camera button in the middle of the screen.</string>
 
     <string name="say_info_open">Information about the app is open. Go back, or tap outside the box, to close it.</string>
+    <string name="say_faster_on">Faster answers on, from the next photo.</string>
+    <string name="say_faster_off">Faster answers off, from the next photo.</string>
+    <string name="say_faster_failed">Faster answers did not work on this phone, so I turned them off.</string>
 
     <!-- On screen, and read by TalkBack -->
     <string name="ui_camera">Camera view. Take a photo and describe it.</string>
@@ -63,7 +66,14 @@
     <string name="info_copyright">Copyright 2027 by Adsumsoft</string>
     <string name="info_license">Licensed under CC BY-NC 4.0. You may share and adapt this project for non-commercial purposes if you credit Adsumsoft.</string>
     <string name="info_disclaimer">Experimental software, provided as is, without warranty or liability. Do not rely on it for your safety.</string>
-    <string name="info_speed">Last photo: first words after %1$.1f seconds, using the %2$s.</string>
+    <string name="info_faster">Faster answers</string>
+    <string name="info_faster_hint">Experimental. May help on slower phones. Starts with the next photo.</string>
+    <string name="info_first_words">Last photo: first words after %1$.1f seconds.</string>
+    <string name="info_end">Finished after %1$.1f seconds.</string>
+    <string name="info_settings">Used the %1$s, %2$s.</string>
+    <string name="info_with_faster">with faster answers</string>
+    <string name="info_without_faster">without faster answers</string>
+    <string name="info_libraries">Open-source licenses</string>
     <string name="info_gpu">graphics processor</string>
     <string name="info_cpu">main processor</string>
     <string name="info_github">Project on GitHub</string>

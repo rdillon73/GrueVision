@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,17 +33,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -77,6 +84,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The only screen. It handles what needs an activity: permissions, the file picker and the volume
@@ -93,7 +102,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 AssistantViewModel(
-                    app.model, app.modelStore, app.consent, app.createVoice(), app.phrases()
+                    app.model, app.modelStore, app.settings, app.createVoice(), app.phrases()
                 )
             }
         }
@@ -149,8 +158,8 @@ class MainActivity : ComponentActivity() {
                     onChooseModel = { pickModel.launch(arrayOf("*/*")) },
                     onRetry = assistant::retryLoading,
                     onInfo = assistant::onInfoOpened,
+                    onFasterAnswers = assistant::setFasterAnswers,
                     version = version,
-                    modelOnGpu = assistant.isModelOnGpu,
                     cameraView = { CameraView(camera) },
                 )
             }
@@ -304,8 +313,8 @@ fun Screen(
     onChooseModel: () -> Unit,
     onRetry: () -> Unit,
     onInfo: () -> Unit,
+    onFasterAnswers: (Boolean) -> Unit,
     version: String,
-    modelOnGpu: Boolean,
     cameraView: @Composable () -> Unit,
 ) {
     if (state.phase == Phase.NOTICE) {
@@ -359,7 +368,7 @@ fun Screen(
         )
     }
     if (showInfo) {
-        InfoDialog(version, state.secondsToAnswer, modelOnGpu, onClose = { showInfo = false })
+        InfoDialog(version, state, onFasterAnswers, onClose = { showInfo = false })
     }
 }
 
@@ -423,56 +432,141 @@ private fun InfoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** Who made the app, its licence, and links. The links open in the phone's browser. */
+/**
+ * Who made the app, its licence, the switch for faster answers, and links. The links open in the
+ * phone's browser. "Close" stays in view while the rest scrolls.
+ */
 @Composable
 private fun InfoDialog(
     version: String,
-    secondsToAnswer: Double?,
-    modelOnGpu: Boolean,
+    state: UiState,
+    onFasterAnswers: (Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val browser = LocalUriHandler.current
     val github = stringResource(R.string.url_github)
     val website = stringResource(R.string.url_website)
+    var showLicenses by rememberSaveable { mutableStateOf(false) }
     // Opening a link fails on a phone without a browser, which must not close the app.
     fun open(address: String) {
         runCatching { browser.openUri(address) }
     }
     Dialog(onDismissRequest = onClose) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1E1E1E))
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-        ) {
-            Text(
-                stringResource(R.string.info_title, version),
-                color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { heading() },
-            )
-            InfoText(stringResource(R.string.info_designer))
-            InfoText(stringResource(R.string.info_copyright))
-            InfoText(stringResource(R.string.info_license))
-            InfoText(stringResource(R.string.info_disclaimer))
-            if (secondsToAnswer != null) {
-                val processor = if (modelOnGpu) R.string.info_gpu else R.string.info_cpu
-                InfoText(
-                    stringResource(R.string.info_speed, secondsToAnswer, stringResource(processor))
-                )
+        DialogPage(stringResource(R.string.info_title, version), onClose) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            ) {
+                InfoText(stringResource(R.string.info_designer))
+                InfoText(stringResource(R.string.info_copyright))
+                InfoText(stringResource(R.string.info_license))
+                InfoText(stringResource(R.string.info_disclaimer))
+                FasterAnswersSwitch(state.fasterAnswers, onFasterAnswers)
+                state.timing?.let { InfoText(timingText(it)) }
+                BigButton(stringResource(R.string.info_github), onClick = { open(github) })
+                BigButton(stringResource(R.string.info_website), onClick = { open(website) })
+                BigButton(stringResource(R.string.info_libraries), onClick = { showLicenses = true })
             }
-            BigButton(stringResource(R.string.info_github), onClick = { open(github) })
-            BigButton(stringResource(R.string.info_website), onClick = { open(website) })
-            ButtonFace(
-                text = stringResource(R.string.ui_close),
-                background = Yellow,
-                color = Color.Black,
-                modifier = Modifier.clickable(role = Role.Button, onClick = onClose),
-            )
         }
+    }
+    if (showLicenses) LicensesDialog(onClose = { showLicenses = false })
+}
+
+/** The whole row is the switch, so it is easy to hit and TalkBack reads it as one thing. */
+@Composable
+private fun FasterAnswersSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Panel)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.info_faster),
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(stringResource(R.string.info_faster_hint), color = Color.White, fontSize = 18.sp)
+        }
+        Switch(
+            checked = on,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(checkedTrackColor = Yellow, checkedThumbColor = Color.Black),
+        )
+    }
+}
+
+@Composable
+private fun timingText(timing: PhotoTiming): String {
+    val processor = if (timing.onGpu) R.string.info_gpu else R.string.info_cpu
+    val mode = if (timing.fasterAnswers) R.string.info_with_faster else R.string.info_without_faster
+    return listOfNotNull(
+        stringResource(R.string.info_first_words, timing.secondsToFirstWords),
+        timing.secondsToEnd?.let { stringResource(R.string.info_end, it) },
+        stringResource(R.string.info_settings, stringResource(processor), stringResource(mode)),
+    ).joinToString(" ")
+}
+
+/** The libraries in the app and their licences, from a file made by the build. */
+@Composable
+private fun LicensesDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    // The text is thousands of paragraphs long, so it is read in the background and only the
+    // visible part is drawn.
+    val paragraphs by produceState(emptyList<String>()) {
+        value = withContext(Dispatchers.IO) {
+            context.assets.open("open_source_licenses.txt").bufferedReader().use { it.readText() }
+                .split(Regex("\\n\\s*\\n"))
+                .map { it.replace(Regex("\\s+"), " ").trim() }
+                .filter { it.isNotEmpty() }
+        }
+    }
+    Dialog(onDismissRequest = onClose) {
+        DialogPage(stringResource(R.string.info_libraries), onClose) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(paragraphs) { Text(it, color = Color.White, fontSize = 16.sp) }
+            }
+        }
+    }
+}
+
+/** The frame shared by the popups: a title, [content], and a "Close" button that stays in view. */
+@Composable
+private fun DialogPage(
+    title: String,
+    onClose: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF1E1E1E))
+            .padding(20.dp),
+    ) {
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
+        content()
+        ButtonFace(
+            text = stringResource(R.string.ui_close),
+            background = Yellow,
+            color = Color.Black,
+            modifier = Modifier.clickable(role = Role.Button, onClick = onClose),
+        )
     }
 }
 

@@ -11,19 +11,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -39,7 +44,12 @@ class ScreenTest {
     private val opened = mutableListOf<String>()
 
     private var accepted = 0
-    private var state by mutableStateOf(UiState(Phase.READY, "A chair is very close.", secondsToAnswer = 9.84))
+    private var state by mutableStateOf(
+        UiState(
+            Phase.READY, "A chair is very close.",
+            timing = PhotoTiming(9.84, 14.21, onGpu = false, fasterAnswers = true),
+        )
+    )
 
     @Before
     fun showScreen() = compose.setContent {
@@ -53,7 +63,8 @@ class ScreenTest {
                 onReadNotice = {}, onAcceptNotice = { accepted++ },
                 onPhoto = { photos++ }, onAskStart = {}, onAskEnd = {}, onMore = {}, onRepeat = {},
                 onStop = {}, onAllowCamera = {}, onChooseModel = {}, onRetry = {},
-                onInfo = { infos++ }, version = "1.2.3", modelOnGpu = false, cameraView = {},
+                onInfo = { infos++ }, 
+                onFasterAnswers = { state = state.copy(fasterAnswers = it) }, version = "1.2.3", cameraView = {},
             )
         }
     }
@@ -88,7 +99,10 @@ class ScreenTest {
             "GrueVision 1.2.3", "Designed by Dr. Roberto Dillon", "Copyright 2027 by Adsumsoft",
         )) compose.onNodeWithText(text).assertIsDisplayed()
         compose.onNodeWithText("CC BY-NC 4.0", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("9.8 seconds, using the main processor", substring = true).assertExists()
+        compose.onNodeWithText(
+            "Last photo: first words after 9.8 seconds. Finished after 14.2 seconds. " +
+                "Used the main processor, with faster answers."
+        ).assertExists()
 
         compose.onNodeWithText("Project on GitHub").performScrollTo().performClick()
         compose.onNodeWithText("Adsumsoft website").performScrollTo().performClick()
@@ -96,7 +110,31 @@ class ScreenTest {
             listOf("https://github.com/rdillon73/GrueVision", "https://adsumsoft.nicepage.io"), opened
         )
 
-        compose.onNodeWithText("Close").performScrollTo().performClick()
+        compose.onNodeWithText("Close").performClick()
         compose.onNodeWithText("Designed by Dr. Roberto Dillon").assertDoesNotExist()
+    }
+
+    @Test
+    fun `faster answers can be switched on and off`() {
+        compose.onNodeWithContentDescription("Information about the app").performClick()
+        val switch = compose.onNodeWithText("Faster answers")
+        switch.performScrollTo().assertIsOff().performClick().assertIsOn()
+        assertEquals(true, state.fasterAnswers)
+        switch.performClick().assertIsOff()
+    }
+
+    @Test
+    fun `lists the libraries that are really in the app`() {
+        compose.onNodeWithContentDescription("Information about the app").performClick()
+        compose.onNodeWithText("Open-source licenses").performScrollTo().performClick()
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("androidx.camera: camera-camera2", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val text = RuntimeEnvironment.getApplication().assets.open("open_source_licenses.txt")
+            .reader().readText()
+        for (expected in listOf("com.google.ai.edge.litertlm: litertlm-android", "Apache License", "Abseil", "LibYuv")) {
+            assertTrue(expected, expected in text)
+        }
     }
 }

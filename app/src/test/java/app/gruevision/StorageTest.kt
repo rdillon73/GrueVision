@@ -17,7 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Checks importing the model file, remembering GPU crashes, and spotting dark photos. */
+/** Checks importing the model file, remembering crashes, and spotting dark photos. */
 class StorageTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -60,22 +60,14 @@ class StorageTest {
     }
 
     @Test
-    fun `gives up on the graphics processor after two crashes`() {
-        GpuGuard(temp.root, "1").run { assertTrue(mayTryGpu()); beforeGpu() }
-        GpuGuard(temp.root, "1").run { assertTrue(mayTryGpu()); beforeGpu() }
-        GpuGuard(temp.root, "1").run {
-            assertFalse(mayTryGpu())
-            gpuDidNotCrash()
-        }
-        assertFalse(GpuGuard(temp.root, "1").mayTryGpu())
-        assertTrue(GpuGuard(temp.root, "2").mayTryGpu())
-    }
-
-    @Test
-    fun `a success clears earlier crashes`() {
-        GpuGuard(temp.root, "1").beforeGpu()
-        GpuGuard(temp.root, "1").run { beforeGpu(); gpuDidNotCrash() }
-        assertTrue(GpuGuard(temp.root, "1").mayTryGpu())
+    fun `avoids a risky step only after repeated crashes`() {
+        val marker = File(temp.root, "folder/marker")
+        // A new guard each time, as after a restart of the app.
+        CrashGuard(marker, maxAttempts = 2).run { assertTrue(mayTry()); before() }
+        CrashGuard(marker, maxAttempts = 2).run { assertTrue(mayTry()); before() }
+        CrashGuard(marker, maxAttempts = 2).run { assertFalse(mayTry()); clear() }
+        CrashGuard(marker, maxAttempts = 2).run { assertTrue(mayTry()); block() }
+        assertFalse(CrashGuard(marker, maxAttempts = 2).mayTry())
     }
 
     @Test
