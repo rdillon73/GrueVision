@@ -1,10 +1,10 @@
 # GrueVision
 
-An Android app that tells visually impaired people what is in front of them. It takes a photo, describes it with an AI model running on the phone, and reads the description aloud. You can then ask questions about the photo by voice.
+An Android app that takes a photo, describes it with an AI model running on the phone in a style reminiscent of old text-adventure games, and reads the description aloud. You can then ask questions about the photo by voice. Can support visually impaired people in having a better understanding of their surroundings.
 
 Photos never leave the phone: the app has no internet permission.
 
-> **Warning: experimental software.** GrueVision can miss or misidentify objects and misjudge distances. Never use it on its own, as a substitute for a cane, a guide dog or another aid, or where there may be hazards. It is provided as is, without warranty or liability. Read the full [safety notice and disclaimer](DISCLAIMER.md).
+> **Warning: experimental software.** GrueVision is an ongoing experimental research project, not a commercial product, and can miss or misidentify objects and misjudge distances. Never use it on its own, as a substitute for a cane, a guide dog or another aid, or where there may be hazards. It is provided as is, without warranty or liability. Read the full [safety notice and disclaimer](DISCLAIMER.md).
 
 ## Using it
 
