@@ -31,7 +31,7 @@ If the phone has no offline speech recognition, Android may use its ordinary rec
 ## Installing
 
 1. Copy the APK to the phone and open it. Allow installation from that source when Android asks.
-2. On a computer or the phone, download `gemma-4-E2B-it.litertlm` (2.6 GB) from [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm). Put it in the phone's Download folder.
+2. On a computer or the phone, download `gemma-4-E2B-it.litertlm` (2.5 GB) from [litert-community/gemma-4-E2B-it-litert-lm](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm). Put it in the phone's Download folder.
 3. Open GrueVision, allow the camera and microphone, press **Choose model file**, and pick that file.
 4. When the app says it is ready, delete the copy in Download to free the space.
 

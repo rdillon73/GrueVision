@@ -117,6 +117,7 @@ class VlmEngine(
         } else {
             // The conversation was interrupted or is full: start again from the same photo.
             closeConversation()
+            // Only a finished answer is worth repeating: the model would carry on from half a sentence.
             val recap = if (lastAnswer.isEmpty()) "" else "$lastAnswer\n\n"
             contents(recap + prompt, withPhoto = true)
         }
@@ -191,6 +192,7 @@ class VlmEngine(
                 emit(piece)
             }
             completed = true
+            lastAnswer = answer.toString()
             gpuGuard.gpuDidNotCrash()
         } finally {
             // Closing or reusing a conversation while native code is still working on it crashes,
@@ -199,7 +201,6 @@ class VlmEngine(
                 if (!finished.isCompleted) conversation.cancelProcess()
                 finished.await()
             }
-            lastAnswer = answer.toString().ifBlank { lastAnswer }
             if (!completed) closeConversation()
         }
     }
