@@ -11,5 +11,8 @@ keystore.properties
 *.jks
 *.keystore
 
+# Built apps.
+*.apk
+
 # Model files are gigabytes and are copied to the phone separately.
 *.litertlm
