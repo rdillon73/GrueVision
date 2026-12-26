@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everything the app shows, says, or tells the model is in this file.
+     To add a language, copy it to values-xx/strings.xml and translate it. See README.md. -->
+<resources>
+    <string name="app_name" translatable="false">GrueVision</string>
+
+    <!-- Language used for speaking and listening, as a BCP 47 tag. -->
+    <string name="speech_locale">en-US</string>
+
+    <!-- Spoken status -->
+    <string name="say_loading">Getting ready. This can take a minute the first time.</string>
+    <string name="say_ready">Ready. Tap anywhere, or press volume down, to take a photo.</string>
+    <string name="say_safety">GrueVision can make mistakes, and distances are only estimates. Keep using your cane, guide dog or other aid.</string>
+    <string name="say_still_loading">Still getting ready. Please wait.</string>
+    <string name="say_looking">Looking.</string>
+    <string name="say_checking">Checking.</string>
+    <string name="say_no_photo">Take a photo first, then ask about it.</string>
+    <string name="say_too_dark">The photo is almost black. The lens may be covered, or it is too dark. Please try again.</string>
+    <string name="say_capture_failed">The photo did not work. Please try again.</string>
+    <string name="say_nothing_heard">I did not hear a question.</string>
+    <string name="say_mic_missing">I need permission to use the microphone before you can ask questions.</string>
+    <string name="say_speech_unavailable">Speech recognition is not available on this phone.</string>
+    <string name="say_speech_language">The phone does not have offline speech recognition for this language yet. Connect to the internet once and download it in the phone settings.</string>
+    <string name="say_answer_failed">Something went wrong. Please take a new photo.</string>
+    <string name="say_empty_answer">I could not describe that. Please try again.</string>
+    <string name="say_load_failed">The model could not start. Close other apps and try again, or choose the model file again.</string>
+    <string name="say_need_model">The model file is not on this phone yet. Press the choose model file button in the middle of the screen.</string>
+    <string name="say_importing">Copying the model. This takes a few minutes. Keep the app open.</string>
+    <string name="say_import_progress">%1$d percent copied.</string>
+    <string name="say_import_failed">The model could not be copied. Please try again.</string>
+    <string name="say_import_no_space">There is not enough free storage to copy the model.</string>
+    <string name="say_import_wrong_file">That is not a model file. Choose the file whose name ends in lite R T L M.</string>
+    <string name="say_need_camera">GrueVision needs the camera to see. Press the allow camera button in the middle of the screen.</string>
+
+    <!-- On screen, and read by TalkBack -->
+    <string name="ui_camera">Camera view. Take a photo and describe it.</string>
+    <string name="ui_ask">Ask</string>
+    <string name="ui_ask_hint">Ask a question about the last photo</string>
+    <string name="ui_listening">Listening</string>
+    <string name="ui_more">More detail</string>
+    <string name="ui_repeat">Repeat</string>
+    <string name="ui_stop">Stop</string>
+    <string name="ui_choose_model">Choose model file</string>
+    <string name="ui_retry">Try again</string>
+    <string name="ui_allow_camera">Allow camera</string>
+
+    <!-- Instructions for the model -->
+    <string name="prompt_system">You are the eyes of a blind person. Each photo was just taken by the phone in their hand, and shows what is in front of them. Your words are read aloud.
+Rules:
+- Use plain spoken sentences. No lists, headings, symbols or emoji.
+- Give directions from the person\'s point of view: ahead, on the left, on the right, at floor level, at head height.
+- Give rough distances in meters, with the word about. They are estimates.
+- Mention only what you can see. If something is unclear or cut off, say so. Never guess whether a door is locked.
+- Never say that it is safe to walk or to cross.
+- Do not mention the photo, the image or the camera, and do not describe the person taking it.</string>
+    <string name="prompt_describe">In at most three short sentences, tell me what is around me. First, anything I could bump into, trip over or fall down, with its direction and distance; if there is nothing like that, leave it out. Second, what kind of place this is. Third, the most useful things to know about, such as doors, stairs, exits, seats, people or signs, with their directions.</string>
+    <string name="prompt_detail">Describe the scene again in more detail, in at most eight short sentences. Go from left to right, then near to far. Include obstacles, doors and whether they look open or closed, windows, furniture, people, and any text you can read.</string>
+    <string name="prompt_question">Answer in one or two short sentences, using what you can see. If you cannot tell, say so. My question is: %1$s</string>
+</resources>

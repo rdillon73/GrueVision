@@ -1,0 +1,365 @@
+package app.gruevision
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+
+class MainActivity : ComponentActivity() {
+
+    private val app get() = application as GrueVisionApp
+    private val camera: CameraViewModel by viewModels()
+    private val assistant: AssistantViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                AssistantViewModel(app.model, app.modelStore, app.createVoice(), app.phrases())
+            }
+        }
+    }
+
+    private var cameraAllowed by mutableStateOf(false)
+
+    private val askPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            onPermissionsKnown()
+        }
+
+    private val pickModel =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { assistant.importModel(pickedFile(it)) }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+
+        if (isAllowed(Manifest.permission.CAMERA)) {
+            onPermissionsKnown()
+        } else if (savedInstanceState == null) {
+            requestPermissions()
+        }
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val state by assistant.state.collectAsStateWithLifecycle()
+                val speaking by assistant.speaking.collectAsStateWithLifecycle()
+                val canSpeak by assistant.canSpeak.collectAsStateWithLifecycle()
+                Screen(
+                    state = state,
+                    cameraAllowed = cameraAllowed,
+                    busy = speaking || state.phase == Phase.THINKING,
+                    canSpeak = canSpeak,
+                    onPhoto = ::takePhoto,
+                    onAskStart = ::startQuestion,
+                    onAskEnd = assistant::finishQuestion,
+                    onMore = assistant::moreDetail,
+                    onRepeat = assistant::repeat,
+                    onStop = assistant::interrupt,
+                    onAllowCamera = ::allowCamera,
+                    onChooseModel = { pickModel.launch(arrayOf("*/*")) },
+                    onRetry = assistant::retryLoading,
+                    cameraView = { CameraView(camera) },
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The user may be coming back from the phone's settings.
+        if (!cameraAllowed && isAllowed(Manifest.permission.CAMERA)) onPermissionsKnown()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) assistant.onBackground()
+    }
+
+    // ---- Permissions ----
+
+    private fun isAllowed(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestPermissions() =
+        askPermissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+
+    private fun onPermissionsKnown() {
+        cameraAllowed = isAllowed(Manifest.permission.CAMERA)
+        if (cameraAllowed) assistant.start() else assistant.explainCamera(getString(R.string.say_need_camera))
+    }
+
+    private fun allowCamera() {
+        if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+            requestPermissions()
+        } else {
+            // Android no longer shows the question after two refusals.
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+            )
+        }
+    }
+
+    // ---- Actions ----
+
+    private fun takePhoto() {
+        if (!cameraAllowed || !assistant.beginPhoto()) return
+        camera.capture { photo ->
+            if (photo != null) assistant.onPhoto(photo) else assistant.onPhotoFailed()
+        }
+    }
+
+    private fun startQuestion() {
+        val allowed = isAllowed(Manifest.permission.RECORD_AUDIO)
+        assistant.startQuestion(allowed)
+        if (!allowed) askPermissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+    }
+
+    // ---- Volume down: press for a photo, hold to ask ----
+
+    private var askingWithKey = false
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN || !cameraAllowed) {
+            return super.onKeyDown(keyCode, event)
+        }
+        event.startTracking()
+        return true
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyLongPress(keyCode, event)
+        askingWithKey = true
+        startQuestion()
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_DOWN || !cameraAllowed) {
+            return super.onKeyUp(keyCode, event)
+        }
+        when {
+            askingWithKey -> assistant.finishQuestion()
+            event.isTracking && !event.isCanceled -> takePhoto()
+        }
+        askingWithKey = false
+        return true
+    }
+}
+
+@Composable
+private fun CameraView(camera: CameraViewModel) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val view = remember { PreviewView(context) }
+    LaunchedEffect(owner) {
+        // A phone without a working camera still gets a spoken error when a photo is attempted.
+        runCatching { camera.bind(owner, view.surfaceProvider) }
+    }
+    AndroidView(factory = { view }, modifier = Modifier.fillMaxSize().clearAndSetSemantics { })
+}
+
+private val Yellow = Color(0xFFFFD600)
+private val Panel = Color(0xE6000000)
+
+@Composable
+fun Screen(
+    state: UiState,
+    cameraAllowed: Boolean,
+    busy: Boolean,
+    canSpeak: Boolean,
+    onPhoto: () -> Unit,
+    onAskStart: () -> Unit,
+    onAskEnd: () -> Unit,
+    onMore: () -> Unit,
+    onRepeat: () -> Unit,
+    onStop: () -> Unit,
+    onAllowCamera: () -> Unit,
+    onChooseModel: () -> Unit,
+    onRetry: () -> Unit,
+    cameraView: @Composable () -> Unit,
+) {
+    val cameraLabel = stringResource(R.string.ui_camera)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (cameraAllowed) {
+            cameraView()
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(role = Role.Button, onClick = onPhoto)
+                    .semantics { contentDescription = cameraLabel }
+            )
+        }
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+        ) {
+            when {
+                !cameraAllowed -> BigButton(stringResource(R.string.ui_allow_camera), onAllowCamera)
+                state.phase == Phase.NEEDS_MODEL ->
+                    BigButton(stringResource(R.string.ui_choose_model), onChooseModel)
+                state.phase == Phase.LOAD_FAILED -> {
+                    BigButton(stringResource(R.string.ui_retry), onRetry)
+                    BigButton(stringResource(R.string.ui_choose_model), onChooseModel)
+                }
+            }
+            if (state.caption.isNotEmpty()) Caption(state.caption, announce = !canSpeak, onTap = onPhoto)
+            if (cameraAllowed && state.isRunning) {
+                AskButton(state.phase == Phase.LISTENING, onAskStart, onAskEnd)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BigButton(stringResource(R.string.ui_more), onMore, Modifier.weight(1f))
+                    if (busy) {
+                        BigButton(stringResource(R.string.ui_stop), onStop, Modifier.weight(1f))
+                    } else {
+                        BigButton(stringResource(R.string.ui_repeat), onRepeat, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What was last said, for people with some sight. TalkBack announces it only if speech failed. */
+@Composable
+private fun Caption(text: String, announce: Boolean, onTap: () -> Unit) {
+    val tap by rememberUpdatedState(onTap)
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = 22.sp,
+        lineHeight = 30.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Panel)
+            // The text covers part of the camera view, where a touch must still take a photo.
+            .pointerInput(Unit) { detectTapGestures { tap() } }
+            .heightIn(max = 260.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+            .semantics { if (announce) liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
+private fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ButtonFace(
+        text = text,
+        background = Panel,
+        color = Color.White,
+        modifier = modifier.clickable(role = Role.Button, onClick = onClick),
+    )
+}
+
+/**
+ * Hold to talk, or tap and talk until you pause. TalkBack users double-tap, which is a tap.
+ */
+@Composable
+private fun AskButton(listening: Boolean, onStart: () -> Unit, onEnd: () -> Unit) {
+    val start by rememberUpdatedState(onStart)
+    val end by rememberUpdatedState(onEnd)
+    val hint = stringResource(R.string.ui_ask_hint)
+    ButtonFace(
+        text = stringResource(if (listening) R.string.ui_listening else R.string.ui_ask),
+        background = Yellow,
+        color = Color.Black,
+        modifier = Modifier
+            .heightIn(min = 120.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        val pressedAt = System.nanoTime()
+                        start()
+                        tryAwaitRelease()
+                        val heldMillis = (System.nanoTime() - pressedAt) / 1_000_000
+                        if (heldMillis > HOLD_MILLIS) end()
+                    }
+                )
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = hint
+                onClick { start(); true }
+            },
+    )
+}
+
+private const val HOLD_MILLIS = 500
+
+@Composable
+private fun ButtonFace(text: String, background: Color, color: Color, modifier: Modifier) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(background)
+            .then(modifier)
+            .heightIn(min = 88.dp)
+            .padding(12.dp),
+    ) {
+        Text(text, color = color, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    }
+}

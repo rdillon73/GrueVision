@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+
+# Signing key: keep it private and backed up, never in Git.
+keystore.properties
+*.jks
+*.keystore
+
+# Model files are gigabytes and are copied to the phone separately.
+*.litertlm
