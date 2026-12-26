@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2027 by Adsumsoft. All rights reserved. -->
 <!-- Everything the app shows, says, or tells the model is in this file.
      To add a language, copy it to values-xx/strings.xml and translate it. See README.md. -->
 <resources>
@@ -10,7 +11,7 @@
     <!-- Spoken status -->
     <string name="say_loading">Getting ready. This can take a minute the first time.</string>
     <string name="say_ready">Ready. Tap anywhere, or press volume down, to take a photo.</string>
-    <string name="say_safety">GrueVision can make mistakes, and distances are only estimates. Keep using your cane, guide dog or other aid.</string>
+    <string name="say_safety">GrueVision can make mistakes, and it can misjudge how close things are. Keep using your cane, guide dog or other aid.</string>
     <string name="say_still_loading">Still getting ready. Please wait.</string>
     <string name="say_looking">Looking.</string>
     <string name="say_checking">Checking.</string>
@@ -44,17 +45,19 @@
     <string name="ui_retry">Try again</string>
     <string name="ui_allow_camera">Allow camera</string>
 
-    <!-- Instructions for the model -->
+    <!-- Instructions for the model.
+         Distances are words on purpose. In tests on a phone, the model's distances in meters were
+         sometimes far off, and a wrong number sounds more certain than a wrong word. -->
     <string name="prompt_system">You are the eyes of a blind person. Each photo was just taken by the phone in their hand, and shows what is in front of them. Your words are read aloud.
 Rules:
-- Use plain spoken sentences. No lists, headings, symbols or emoji.
+- Speak to the person as \"you\", never \"me\". Use plain spoken sentences. No lists, headings, symbols or emoji.
 - Give directions from the person\'s point of view: ahead, on the left, on the right, at floor level, at head height.
-- Give rough distances in meters, with the word about. They are estimates.
+- For distance, say only one of these: very close, a few steps away, further away. Judge it from how large the thing looks and how near it is to the bottom of the view. Never give a distance as a number.
 - Mention only what you can see. If something is unclear or cut off, say so. Never guess whether a door is locked.
 - Do not list things that are missing.
 - Never say that it is safe to walk or to cross.
 - Do not mention the photo, the image or the camera, and do not describe the person taking it.</string>
-    <string name="prompt_describe">In at most three short sentences, tell me what is around me. Start with the large things nearest to me, at the bottom of the view, such as furniture, poles, steps or people I could walk into, with direction and distance. Then say what kind of place this is. Then mention doors, stairs, exits, seats, people or signs, with their directions, but only the ones you can see.</string>
+    <string name="prompt_describe">In at most three short sentences, tell me what is around me. Start with the large things nearest to me, at the bottom of the view, such as furniture, poles, steps or people I could walk into, with the direction of each and whether it is very close, a few steps away or further away. Then say what kind of place this is. Then mention doors, stairs, exits, seats, people or signs, with their directions, but only the ones you can see.</string>
     <string name="prompt_detail">Describe the scene again in more detail, in at most eight short sentences. Go from left to right, then near to far. Include obstacles, doors and whether they look open or closed, windows, furniture, people, and any text you can read.</string>
-    <string name="prompt_question">Answer in one or two short sentences, using what you can see. If you cannot tell, say so. My question is: %1$s</string>
+    <string name="prompt_question">Answer in one or two short sentences, using what you can see. If I ask how far or how many meters, just say very close, a few steps away or further away. If you cannot tell something else, say so. My question is: %1$s</string>
 </resources>

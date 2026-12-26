@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import androidx.lifecycle.ViewModel
@@ -13,8 +15,30 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class Phase { STARTING, NEEDS_MODEL, IMPORTING, LOADING, LOAD_FAILED, READY, THINKING, LISTENING }
+/**
+ * What the app is doing. Normally:
+ * STARTING, LOADING, READY, then READY to THINKING or LISTENING and back.
+ */
+enum class Phase {
+    /** Waiting for camera permission, or looking for the model file. */
+    STARTING,
+    /** There is no model file yet, so the user has to choose one. */
+    NEEDS_MODEL,
+    /** Copying the chosen model file. */
+    IMPORTING,
+    /** Loading the model into memory. */
+    LOADING,
+    /** The model file is there but did not start. */
+    LOAD_FAILED,
+    /** Waiting for the user. The last answer may still be being spoken. */
+    READY,
+    /** The model is describing or answering. */
+    THINKING,
+    /** The microphone is on for a question. */
+    LISTENING,
+}
 
+/** Everything the screen needs to draw itself. */
 data class UiState(
     val phase: Phase = Phase.STARTING,
     /** The latest thing said, also shown in large type. */
@@ -25,7 +49,10 @@ data class UiState(
     val isRunning: Boolean get() = phase in setOf(Phase.READY, Phase.THINKING, Phase.LISTENING)
 }
 
-/** Everything the app itself says. The texts are in strings.xml. */
+/**
+ * Everything the app itself says. The texts are in strings.xml, and are passed in as plain text so
+ * that [AssistantViewModel] can be tested without a phone.
+ */
 data class Phrases(
     val safety: String,
     val loading: String,
@@ -51,7 +78,14 @@ data class Phrases(
     val importWrongFile: String,
 )
 
-/** Runs the conversation: photo in, speech out, question in, speech out. */
+/**
+ * Runs the conversation: photo in, speech out, question in, speech out.
+ *
+ * This is the heart of the app. It connects the model, the voice and the screen, which do not know
+ * about each other. At most one [turn] runs at a time, and anything the user does interrupts it.
+ *
+ * All functions must be called on the main thread.
+ */
 class AssistantViewModel(
     private val model: SceneModel,
     private val store: ModelStore,
@@ -66,7 +100,9 @@ class AssistantViewModel(
 
     /** The photo being described or the question being answered. */
     private var turn: Job? = null
+    /** What [repeat] says. */
     private var lastAnswer = ""
+    /** Whether the safety notice has been spoken since the app was opened. */
     private var introduced = false
 
     // ---- Starting up ----
@@ -88,12 +124,14 @@ class AssistantViewModel(
     /** Says why the app cannot do anything yet. */
     fun explainCamera(text: String) = say(text)
 
+    /** Tries again after [Phase.LOAD_FAILED]. */
     fun retryLoading() {
         if (_state.value.phase != Phase.LOAD_FAILED) return
         _state.update { it.copy(phase = Phase.STARTING) }
         start()
     }
 
+    /** Copies the file the user chose, then loads it. Progress is spoken every 20 percent. */
     fun importModel(picked: PickedFile) {
         if (_state.value.phase !in setOf(Phase.NEEDS_MODEL, Phase.LOAD_FAILED)) return
         setPhase(Phase.IMPORTING)
@@ -123,6 +161,7 @@ class AssistantViewModel(
         }
     }
 
+    /** Loads the model and says when the app is ready. */
     private suspend fun load(file: File) {
         setPhase(Phase.LOADING)
         if (!introduced) voice.speak(phrases.safety)
@@ -157,6 +196,7 @@ class AssistantViewModel(
         return true
     }
 
+    /** Beeps and describes [photo], unless it is too dark to be useful. */
     fun onPhoto(photo: Photo) {
         if (!_state.value.isRunning) return
         voice.play(Cue.SHUTTER)
@@ -173,6 +213,11 @@ class AssistantViewModel(
 
     // ---- Questions ----
 
+    /**
+     * Starts listening for a question about the last photo, and answers it.
+     *
+     * Listening ends by itself when the user pauses, or earlier with [finishQuestion].
+     */
     fun startQuestion(micAllowed: Boolean) {
         if (!_state.value.isRunning) return
         interrupt()
@@ -194,10 +239,12 @@ class AssistantViewModel(
         }
     }
 
+    /** The user has let go of the button. */
     fun finishQuestion() {
         if (_state.value.phase == Phase.LISTENING) voice.finishListening()
     }
 
+    /** Describes the last photo again at greater length. */
     fun moreDetail() {
         if (!_state.value.isRunning) return
         interrupt()
@@ -207,6 +254,7 @@ class AssistantViewModel(
 
     // ---- Speech controls ----
 
+    /** Says the last answer again, or the last message if there is no answer yet. */
     fun repeat() {
         interrupt()
         if (lastAnswer.isEmpty()) {
@@ -232,6 +280,11 @@ class AssistantViewModel(
 
     // ---- Internals ----
 
+    /**
+     * Says [opening], then speaks the model's answer sentence by sentence as it arrives.
+     *
+     * @param answer starts the request. The model remembers the photo, so only the text is needed.
+     */
     private fun runTurn(opening: String, answer: () -> Flow<String>) {
         setPhase(Phase.THINKING)
         voice.speak(opening)
@@ -239,6 +292,7 @@ class AssistantViewModel(
             val working = playWorkingSounds()
             val sentences = SentenceChunker()
             val soFar = StringBuilder()
+            /** Speaks one sentence and adds it to the caption. */
             fun tell(sentence: String) {
                 working.cancel()
                 voice.speak(sentence)
@@ -273,6 +327,7 @@ class AssistantViewModel(
 
     private fun setPhase(phase: Phase) = _state.update { it.copy(phase = phase) }
 
+    /** Speaks [text] and shows it. */
     private fun say(text: String) {
         _state.update { it.copy(caption = text) }
         voice.speak(text)
@@ -281,6 +336,7 @@ class AssistantViewModel(
     override fun onCleared() = voice.release()
 
     private companion object {
+        /** Time between two ticks. */
         const val WORKING_SOUND_MILLIS = 1500L
     }
 }

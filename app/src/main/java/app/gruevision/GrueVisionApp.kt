@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import android.app.Application
@@ -8,7 +10,10 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 
-/** Creates the long-lived parts of the app. */
+/**
+ * Creates the long-lived parts of the app, and is the one place that decides which implementations
+ * are used. To try another model runtime, return a different [SceneModel] from [model].
+ */
 class GrueVisionApp : Application() {
 
     /** One per process, and never closed: Android frees the memory when the process ends. */
@@ -20,14 +25,17 @@ class GrueVisionApp : Application() {
         )
     }
 
+    /** Looks in private storage first, then in the folder that `adb push` can reach. */
     val modelStore: ModelStore by lazy {
         ModelStore(listOfNotNull(File(noBackupFilesDir, "models"), getExternalFilesDir(null)))
     }
 
+    /** A new one for each [AssistantViewModel], which releases it. */
     fun createVoice(): Voice =
         TtsSttManager(this, Locale.forLanguageTag(getString(R.string.speech_locale)))
 }
 
+/** Reads the instructions for the model in the phone's language. */
 private fun Context.prompts() = Prompts(
     system = getString(R.string.prompt_system),
     describe = getString(R.string.prompt_describe),
@@ -35,6 +43,7 @@ private fun Context.prompts() = Prompts(
     question = { getString(R.string.prompt_question, it) },
 )
 
+/** Reads everything the app itself says in the phone's language. */
 fun Context.phrases() = Phrases(
     safety = getString(R.string.say_safety),
     loading = getString(R.string.say_loading),

@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import java.io.File
@@ -22,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+/** Plays through whole conversations with a fake model and a fake voice. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AssistantViewModelTest {
     @get:Rule val temp = TemporaryFolder()

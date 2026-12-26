@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import java.io.File
@@ -12,7 +14,13 @@ interface SceneModel {
     /** Loads the model. Slow. Does nothing if [modelFile] is already loaded. */
     suspend fun load(modelFile: File)
 
-    /** Starts a new conversation about [jpeg] and streams the description. */
+    /**
+     * Forgets the previous photo, starts a conversation about [jpeg] and streams the description.
+     *
+     * For this and the other streams: nothing runs until the flow is collected, each value is a
+     * fragment of text to append to the previous ones, a failure is thrown to the collector, and
+     * cancelling the collector stops the model.
+     */
     fun describe(jpeg: ByteArray): Flow<String>
 
     /** Streams the answer to a question about the last photo. */
@@ -22,10 +30,16 @@ interface SceneModel {
     fun describeInDetail(): Flow<String>
 }
 
-/** The instructions sent to the model. They come from strings.xml so they can be translated. */
+/**
+ * The instructions sent to the model. They come from strings.xml so they can be translated, and
+ * are passed in as plain text so that [SceneModel] implementations need no Android classes.
+ */
 data class Prompts(
+    /** Standing rules for every answer: tone, directions, wording of distances, safety. */
     val system: String,
+    /** Asks for the short description given after each photo. */
     val describe: String,
+    /** Asks for the longer description behind the "More detail" button. */
     val detail: String,
     /** Wraps a spoken question. */
     val question: (String) -> String,

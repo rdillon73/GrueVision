@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 pluginManagement {
     repositories {
         google()

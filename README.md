@@ -4,7 +4,7 @@ An Android app that tells visually impaired people what is in front of them. It 
 
 Photos never leave the phone: the app has no internet permission.
 
-> **Safety:** GrueVision makes mistakes. Distances are estimated from a single photo, and obstacles can be missed. It adds to a cane, a guide dog or other mobility aid, and does not replace one.
+> **Safety:** GrueVision makes mistakes. It judges how close things are from a single photo, and it can miss obstacles. It adds to a cane, a guide dog or other mobility aid, and does not replace one.
 
 ## Using it
 
@@ -82,6 +82,29 @@ app/src/main/java/app/gruevision/
 app/src/main/res/values/strings.xml   All texts, including the model's instructions
 ```
 
+A photo travels like this:
+
+1. `MainActivity` receives the touch or key press and asks `CameraViewModel` for a photo.
+2. `CameraViewModel` returns an upright, reduced JPEG, which `MainActivity` hands to `AssistantViewModel`.
+3. `AssistantViewModel` sends it to the model through `SceneModel`, implemented by `VlmEngine`.
+4. The text comes back in pieces. `SentenceChunker` joins them into sentences, and `Voice`, implemented by `TtsSttManager`, speaks each one as soon as it is complete.
+
+A question takes the same path from step 3, without a new photo.
+
+### Where to change things
+
+| To change | Look in |
+|---|---|
+| What the model is told, or how it words distances | `prompt_` texts in `strings.xml` |
+| What the app says | `say_` texts in `strings.xml` |
+| Buttons and layout | `Screen` in `MainActivity.kt` |
+| What happens after a photo or a question | `AssistantViewModel.kt` |
+| Model settings, such as answer length | constants at the end of `VlmEngine` |
+| The model runtime | implement `SceneModel` and return it from `GrueVisionApp.model` |
+
+### Good to know
+
+- **Distances.** The model says "very close", "a few steps away" or "further away". It gave meters at first, but they were sometimes far off.
 - **Speed.** The model runs on the graphics processor. If that fails, it runs on the CPU, which is slower. If the graphics driver crashes the app twice, the app stays on the CPU until the next app version.
 - **Photo sharpness.** `VISUAL_TOKENS` in `VlmEngine.kt` sets how closely the model looks. 280 is a compromise; 560 reads small text better but takes longer.
 - **Another model.** Any `.litertlm` model that accepts images can be tried. For another runtime, such as llama.cpp, implement `SceneModel`.
@@ -92,3 +115,7 @@ app/src/main/res/values/strings.xml   All texts, including the model's instructi
 2. Translate it. Set `speech_locale`, for example to `it-IT`. Translate the `prompt_` texts too, and add "Answer in Italian." to `prompt_system`.
 
 The app follows the phone's language. No code changes are needed.
+
+## Copyright
+
+Copyright 2027 by Adsumsoft. All rights reserved.

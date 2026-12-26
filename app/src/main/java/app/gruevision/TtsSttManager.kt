@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import android.content.Context
@@ -21,15 +23,32 @@ import kotlinx.coroutines.flow.StateFlow
 /** What came of listening for a question. */
 sealed interface Heard {
     data class Question(val text: String) : Heard
+
+    /** Silence, noise, or speech that could not be understood. */
     data object Nothing : Heard
+
+    /** The phone could listen, but has no offline data for this language. */
     data object LanguageMissing : Heard
+
+    /** The phone has no speech recognition at all. */
     data object Unavailable : Heard
 }
 
 /** Short sounds that tell the user what is going on. */
-enum class Cue { SHUTTER, WORKING, LISTENING }
+enum class Cue {
+    /** A photo was taken. */
+    SHUTTER,
+    /** Still thinking. Repeated until there is something to say. */
+    WORKING,
+    /** The user can start talking. */
+    LISTENING,
+}
 
-/** The app's mouth and ears. Call it from the main thread. */
+/**
+ * The app's mouth and ears. Call it from the main thread.
+ *
+ * It is an interface so that [AssistantViewModel] can be tested without a phone.
+ */
 interface Voice {
     /** True while something is being spoken or is waiting to be. */
     val speaking: StateFlow<Boolean>
@@ -39,6 +58,7 @@ interface Voice {
 
     /** Speaks [text] after anything already queued. */
     fun speak(text: String)
+    /** Stops at once and forgets everything queued. */
     fun stopSpeaking()
 
     /** Listens for one question and reports the result exactly once, unless cancelled. */
@@ -46,9 +66,12 @@ interface Voice {
 
     /** The user has finished talking. */
     fun finishListening()
+    /** Stops listening without reporting a result. */
     fun cancelListening()
 
     fun play(cue: Cue)
+
+    /** Frees the speech services. This object cannot be used afterwards. */
     fun release()
 }
 
@@ -62,9 +85,11 @@ class TtsSttManager(context: Context, private val locale: Locale) : Voice {
 
     // ---- Speaking ----
 
+    /** Android starts the speech engine in the background. Until then, texts go in [waiting]. */
     private var ttsReady = false
     private var released = false
     private val waiting = mutableListOf<String>()
+    /** Ids of the texts given to the engine and not yet spoken. */
     private val queued = mutableSetOf<String>()
     private var nextId = 0
 
@@ -103,6 +128,7 @@ class TtsSttManager(context: Context, private val locale: Locale) : Voice {
         waiting.clear()
     }
 
+    /** Some phones default to a voice that needs the internet. Switch to the best one that does not. */
     private fun preferOfflineVoice() {
         if (tts.voice?.isNetworkConnectionRequired != true) return
         tts.voices.orEmpty()
@@ -123,6 +149,7 @@ class TtsSttManager(context: Context, private val locale: Locale) : Voice {
         if (tts.speak(text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) finished(id)
     }
 
+    /** The engine calls this on its own thread, so the work moves to the main thread. */
     private fun finished(id: String) {
         main.post {
             queued -= id
@@ -139,6 +166,7 @@ class TtsSttManager(context: Context, private val locale: Locale) : Voice {
 
     // ---- Listening ----
 
+    /** The current session. Late callbacks from older sessions are recognised by comparing with it. */
     private var recognizer: SpeechRecognizer? = null
     private var onHeard: ((Heard) -> Unit)? = null
 
@@ -152,6 +180,10 @@ class TtsSttManager(context: Context, private val locale: Locale) : Voice {
         }
     }
 
+    /**
+     * @param onDevice true for the recognizer that is guaranteed to stay offline. False for the
+     *   phone's ordinary one, which is asked to stay offline but may not.
+     */
     private fun startListening(onDevice: Boolean) {
         recognizer?.destroy()
         val session = if (onDevice) {
@@ -206,6 +238,7 @@ class TtsSttManager(context: Context, private val locale: Locale) : Voice {
         session.startListening(request)
     }
 
+    /** Ends the session and reports [result]. */
     private fun heard(result: Heard) {
         val callback = onHeard
         cancelListening()

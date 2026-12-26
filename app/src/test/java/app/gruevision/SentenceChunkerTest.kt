@@ -1,9 +1,12 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+/** Checks that streamed text is cut into sentences that sound right when spoken. */
 class SentenceChunkerTest {
     private val chunker = SentenceChunker()
 

@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import android.Manifest
@@ -66,6 +68,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 
+/**
+ * The only screen. It handles what needs an activity: permissions, the file picker and the volume
+ * key. It passes everything else to the two view models:
+ *
+ * - [CameraViewModel] takes the photos.
+ * - [AssistantViewModel] describes them and answers questions.
+ */
 class MainActivity : ComponentActivity() {
 
     private val app get() = application as GrueVisionApp
@@ -78,6 +87,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Compose state, so the screen redraws when permission is granted. */
     private var cameraAllowed by mutableStateOf(false)
 
     private val askPermissions =
@@ -146,11 +156,13 @@ class MainActivity : ComponentActivity() {
     private fun requestPermissions() =
         askPermissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
 
+    /** Starts the app, or explains what is missing. */
     private fun onPermissionsKnown() {
         cameraAllowed = isAllowed(Manifest.permission.CAMERA)
         if (cameraAllowed) assistant.start() else assistant.explainCamera(getString(R.string.say_need_camera))
     }
 
+    /** Asks for the camera, or opens the settings if Android will not ask any more. */
     private fun allowCamera() {
         if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
             requestPermissions()
@@ -164,6 +176,7 @@ class MainActivity : ComponentActivity() {
 
     // ---- Actions ----
 
+    /** The main action, shared by touch, TalkBack and the volume key. */
     private fun takePhoto() {
         if (!cameraAllowed || !assistant.beginPhoto()) return
         camera.capture { photo ->
@@ -171,6 +184,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Starts listening. Without permission, it says so and then asks for it. */
     private fun startQuestion() {
         val allowed = isAllowed(Manifest.permission.RECORD_AUDIO)
         assistant.startQuestion(allowed)
@@ -178,6 +192,9 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---- Volume down: press for a photo, hold to ask ----
+    //
+    // The photo is taken when the key is released, because only then is it known that it was not
+    // held. Volume up is left alone, so the user can always make the voice louder.
 
     private var askingWithKey = false
 
@@ -209,6 +226,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** The live camera image. TalkBack skips it, because the touch layer above it has the label. */
 @Composable
 private fun CameraView(camera: CameraViewModel) {
     val context = LocalContext.current
@@ -221,9 +239,19 @@ private fun CameraView(camera: CameraViewModel) {
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize().clearAndSetSemantics { })
 }
 
+// Strong contrast helps people with some sight.
 private val Yellow = Color(0xFFFFD600)
 private val Panel = Color(0xE6000000)
 
+/**
+ * The whole screen, drawn from [state] alone.
+ *
+ * From back to front: the camera image, an invisible layer that takes a photo wherever it is
+ * touched, and at the bottom the caption and a few very large buttons.
+ *
+ * @param busy whether there is something to stop, which turns "Repeat" into "Stop".
+ * @param canSpeak false if the phone has no voice. TalkBack then announces the caption.
+ */
 @Composable
 fun Screen(
     state: UiState,
@@ -303,6 +331,7 @@ private fun Caption(text: String, announce: Boolean, onTap: () -> Unit) {
     )
 }
 
+/** An ordinary button in the style of this app. */
 @Composable
 private fun BigButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     ButtonFace(
@@ -346,8 +375,10 @@ private fun AskButton(listening: Boolean, onStart: () -> Unit, onEnd: () -> Unit
     )
 }
 
+/** A press shorter than this is a tap, and listening goes on until the user pauses. */
 private const val HOLD_MILLIS = 500
 
+/** The look shared by all buttons: large, high contrast, and tall enough to find by touch. */
 @Composable
 private fun ButtonFace(text: String, background: Color, color: Color, modifier: Modifier) {
     Box(

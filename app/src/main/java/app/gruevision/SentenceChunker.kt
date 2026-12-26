@@ -1,7 +1,13 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
-/** Turns a stream of text pieces into whole sentences, so speech can start before the end. */
+/**
+ * Turns a stream of text pieces into whole sentences, so speech can start before the model has
+ * finished. Speaking the raw pieces would sound broken, because they are often parts of words.
+ */
 class SentenceChunker {
+    /** Text received but not yet returned as a sentence. */
     private val buffer = StringBuilder()
 
     /** Adds [piece] and returns the sentences that are now complete. */
@@ -16,11 +22,11 @@ class SentenceChunker {
         return sentences
     }
 
-    /** Returns what is left after the last piece, or null. */
+    /** Call once at the end. Returns what is left after the last piece, or null. */
     fun finish(): String? =
         clean(buffer.toString()).also { buffer.clear() }.takeIf { it.isNotEmpty() }
 
-    /** A full stop only counts when a space follows, so "2.5 meters" is not split. */
+    /** Index just after the first complete sentence. A full stop only counts when a space follows, so "2.5 meters" is not split. */
     private fun sentenceEnd(): Int? {
         for (i in buffer.indices) {
             val c = buffer[i]

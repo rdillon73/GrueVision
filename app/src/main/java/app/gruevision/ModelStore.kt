@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import java.io.File
@@ -12,21 +14,29 @@ import kotlinx.coroutines.withContext
 class PickedFile(val name: String, val size: Long?, val open: () -> InputStream)
 
 /**
- * Keeps the model file, which is too big to ship inside the app.
+ * Keeps the model file, which is too big to ship inside the app. The user picks it once and the app
+ * copies it into private storage, because LiteRT-LM needs a real file path.
  *
  * @param folders the places to look, best first. Imported models go in the first one. Developers
  *   can also push a file into any of them with adb.
  */
 class ModelStore(private val folders: List<File>) {
 
+    // Reasons an import can fail that the user can do something about.
     class NotEnoughSpace : IOException()
     class WrongFile : IOException()
 
+    /** Returns the model to load, or null if there is none yet. */
     fun find(): File? = folders.asSequence()
         .flatMap { it.listFiles().orEmpty().asSequence() }
         .firstOrNull { it.isFile && it.name.endsWith(EXTENSION) }
 
-    /** Copies [picked] into the app, replacing any earlier model. */
+    /**
+     * Copies [picked] into the app, replacing any earlier model. The old model is only deleted once
+     * the new copy is complete.
+     *
+     * @param onPercent called on a background thread, and never if the size is unknown.
+     */
     suspend fun import(picked: PickedFile, onPercent: (Int) -> Unit): File =
         withContext(Dispatchers.IO) {
             if (!picked.name.endsWith(EXTENSION, ignoreCase = true)) throw WrongFile()
@@ -80,6 +90,7 @@ class ModelStore(private val folders: List<File>) {
 
     private companion object {
         const val EXTENSION = ".litertlm"
+        /** Left free for the caches LiteRT-LM writes when it first loads the model. */
         const val SPARE_BYTES = 1L shl 30
         val MAGIC = "LITERTLM".toByteArray()
     }

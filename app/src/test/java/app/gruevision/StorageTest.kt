@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import java.io.ByteArrayInputStream
@@ -14,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+/** Checks importing the model file, remembering GPU crashes, and spotting dark photos. */
 class StorageTest {
     @get:Rule val temp = TemporaryFolder()
 

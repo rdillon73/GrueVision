@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import android.app.Application
@@ -29,7 +31,11 @@ import kotlinx.coroutines.withContext
 /** A photo ready for the model: upright, reduced in size, and compressed. */
 class Photo(val jpeg: ByteArray, val isTooDark: Boolean)
 
-/** Owns the camera and turns what it sees into [Photo]s. */
+/**
+ * Owns the camera and turns what it sees into [Photo]s.
+ *
+ * It knows nothing about the model. [MainActivity] passes the photos on to [AssistantViewModel].
+ */
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preview = Preview.Builder().build()
@@ -63,6 +69,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Guards against a second photo while one is being taken or converted. */
     private var capturing = false
 
     /** Runs the camera while [owner] is on screen. Suspends until the camera is ready. */
@@ -99,6 +106,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    /** Shrinks, straightens and compresses a capture. Call it off the main thread. */
     private fun toPhoto(image: ImageProxy): Photo {
         val raw = image.toBitmap()
         val scale = MAX_SIDE.toFloat() / max(raw.width, raw.height)
@@ -114,6 +122,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         return Photo(jpeg, isTooDark(upright))
     }
 
+    /** Judges the brightness from a tiny copy, which is enough and much faster. */
     private fun isTooDark(bitmap: Bitmap): Boolean {
         val pixels = IntArray(16 * 16)
         bitmap.scale(16, 16).getPixels(pixels, 0, 16, 0, 0, 16, 16)
@@ -123,11 +132,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() = orientation.disable()
 
     private companion object {
+        /** Longest side in pixels. The model shrinks photos anyway, so more only costs time. */
         const val MAX_SIDE = 1024
     }
 }
 
 object Brightness {
+    /** Average brightness from 0 to 255 below which a photo shows next to nothing. */
     private const val DARKEST_USEFUL = 10
 
     /** True if [argb] pixels are so dark that the lens is probably covered. */

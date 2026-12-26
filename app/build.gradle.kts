@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 import java.util.Properties
 
 plugins {
@@ -18,10 +20,12 @@ android {
 
     defaultConfig {
         applicationId = "app.gruevision"
+        // Android 12 is the first version with on-device speech recognition.
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // Raise both for every release. Android refuses to install a lower code over a higher one.
+        versionCode = 2
+        versionName = "0.1.1"
         // Every phone with enough memory for the model is 64-bit ARM.
         ndk { abiFilters += "arm64-v8a" }
     }

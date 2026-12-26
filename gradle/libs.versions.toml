@@ -1,5 +1,8 @@
+# Copyright 2027 by Adsumsoft. All rights reserved.
+
 [versions]
 agp = "9.1.1"
+# LiteRT-LM can need a recent Kotlin compiler, so check its notes before changing either.
 kotlin = "2.3.21"
 litertlm = "0.21.0"
 camerax = "1.4.2"

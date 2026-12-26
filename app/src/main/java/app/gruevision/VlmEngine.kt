@@ -1,3 +1,5 @@
+// Copyright 2027 by Adsumsoft. All rights reserved.
+
 package app.gruevision
 
 import com.google.ai.edge.litertlm.Backend
@@ -30,7 +32,12 @@ import kotlinx.coroutines.withContext
  * Runs a multimodal `.litertlm` model, such as Gemma 4 E2B, with LiteRT-LM.
  *
  * There is one engine for the whole process, because the model takes most of the memory a mid-range
- * phone can spare. This class has no Android dependency, so it also runs on a computer.
+ * phone can spare. This class has no Android dependency, so it also runs on a computer with the
+ * `litertlm-jvm` library, which is a quick way to try changes to the prompts.
+ *
+ * How a request flows: [describe], [ask] and [describeInDetail] build a prompt, [generate] takes
+ * the lock and handles a failing GPU, and [run] talks to LiteRT-LM and turns its callbacks into a
+ * stream of text.
  *
  * @param workDir a private, writable folder for compiled model caches.
  * @param appVersion a new version gives the graphics processor another chance, see [GpuGuard].
@@ -47,12 +54,18 @@ class VlmEngine(
     private val lock = Mutex()
     private val gpuGuard = GpuGuard(workDir, appVersion)
 
+    // Everything below is only touched while [lock] is held.
+
+    /** The loaded model, or null before [load]. */
     private var engine: Engine? = null
     private var onGpu = false
     private var loadedFile: File? = null
-    private var conversation: Conversation? = null
 
+    /** The running dialogue about [photo]. Null means the next request must send the photo again. */
+    private var conversation: Conversation? = null
     private var photo: ByteArray? = null
+
+    /** The last answer that was not interrupted, used to rebuild a conversation. */
     private var lastAnswer = ""
 
     override suspend fun load(modelFile: File) = withContext(dispatcher) {
@@ -63,7 +76,7 @@ class VlmEngine(
             engine = null
             workDir.mkdirs()
 
-            // The number of tokens a photo becomes. More is sharper but slower.
+            // LiteRT-LM reads this global setting when the engine is created.
             ExperimentalFlags.visualTokenBudget = VISUAL_TOKENS
 
             engine = if (gpuGuard.mayTryGpu()) {
@@ -71,6 +84,7 @@ class VlmEngine(
                 try {
                     start(modelFile, Backend.GPU())
                 } catch (_: Exception) {
+                    // The GPU refused politely, so there was no crash to remember.
                     gpuGuard.gpuDidNotCrash()
                     start(modelFile, Backend.CPU())
                 }
@@ -81,6 +95,7 @@ class VlmEngine(
         }
     }
 
+    /** Loads the model on [backend]. The first time is slowest, while [workDir] is filled. */
     private fun start(modelFile: File, backend: Backend): Engine {
         val engine = Engine(
             EngineConfig(
@@ -109,6 +124,7 @@ class VlmEngine(
 
     override fun describeInDetail(): Flow<String> = followUp(prompts.detail, DETAIL_TOKENS)
 
+    /** Continues the conversation if it can, and otherwise rebuilds it from the photo. */
     private fun followUp(prompt: String, maxTokens: Int): Flow<String> = generate(maxTokens) {
         checkNotNull(photo) { "There is no photo to ask about." }
         val current = conversation
@@ -123,6 +139,7 @@ class VlmEngine(
         }
     }
 
+    /** Builds one message. The photo goes before the text, as Gemma expects. */
     private fun contents(prompt: String, withPhoto: Boolean): Contents =
         if (withPhoto) {
             Contents.of(Content.ImageBytes(checkNotNull(photo)), Content.Text(prompt))
@@ -130,7 +147,12 @@ class VlmEngine(
             Contents.of(prompt)
         }
 
-    /** Runs one request. [prepare] is called with the lock held, just before the request. */
+    /**
+     * Runs one request, and repeats it on the CPU if the GPU fails before saying anything.
+     *
+     * @param prepare builds the message. It is called with the lock held, just before the request,
+     *   and again for the repeat, because by then the conversation has to be rebuilt.
+     */
     private fun generate(maxTokens: Int, prepare: () -> Contents): Flow<String> = flow {
         lock.withLock {
             var started = false
@@ -149,6 +171,12 @@ class VlmEngine(
         }
     }.flowOn(dispatcher)
 
+    /**
+     * Sends [contents] and passes each fragment of the answer to [emit].
+     *
+     * LiteRT-LM reports through callbacks on its own thread. The channel carries the fragments over
+     * to this coroutine, and [CompletableDeferred] tells when native code has really stopped.
+     */
     private suspend fun run(contents: Contents, maxTokens: Int, emit: suspend (String) -> Unit) {
         val engine = checkNotNull(engine) { "The model is not loaded." }
         val pieces = Channel<String>(Channel.UNLIMITED)
@@ -174,6 +202,7 @@ class VlmEngine(
             val current = conversation ?: engine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(prompts.system),
+                    // A low temperature keeps the model close to what it sees.
                     samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = 0.3),
                 )
             ).also { conversation = it }
@@ -205,6 +234,7 @@ class VlmEngine(
         }
     }
 
+    /** Any failure of the model itself, as opposed to a failure in the code collecting the text. */
     private class ModelFailure(cause: Throwable) : IOException(cause.message, cause)
 
     private fun closeConversation() {
@@ -213,11 +243,19 @@ class VlmEngine(
     }
 
     private companion object {
-        /** Gemma 4 accepts 70, 140, 280, 560 or 1120. */
+        /**
+         * How many tokens a photo becomes. More is sharper but slower. Gemma 4 accepts 70, 140,
+         * 280, 560 or 1120.
+         */
         const val VISUAL_TOKENS = 280
+
+        /** Longest conversation, photo and answers included. More needs more memory. */
         const val CONTEXT_TOKENS = 2048
+
+        /** Longest short answer and longest detailed answer. */
         const val QUICK_TOKENS = 160
         const val DETAIL_TOKENS = 400
+
         /** Room for the text of a spoken question. */
         const val FOLLOW_UP_RESERVE = 150
     }
@@ -233,11 +271,16 @@ class VlmEngine(
 class GpuGuard(private val dir: File, appVersion: String) {
     private val marker = File(dir, "gpu_attempts_$appVersion")
 
+    /** Decided once at start-up, so that this run's own marker does not count against it. */
+    private var blocked = !mayTryGpu()
+
+    /** How many times the GPU was started without a completed answer afterwards. */
     private fun attempts(): Int =
         if (marker.exists()) marker.readText().trim().toIntOrNull() ?: 0 else 0
 
     fun mayTryGpu(): Boolean = attempts() < MAX_ATTEMPTS
 
+    /** Leaves the marker behind. Call just before the GPU is used. */
     fun beforeGpu() {
         dir.mkdirs()
         marker.writeText((attempts() + 1).toString())
@@ -255,8 +298,6 @@ class GpuGuard(private val dir: File, appVersion: String) {
         if (blocked) return
         marker.delete()
     }
-
-    private var blocked = !mayTryGpu()
 
     private companion object {
         const val MAX_ATTEMPTS = 2
