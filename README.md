@@ -4,7 +4,7 @@ An Android app that takes a photo, describes it with an AI model running on the 
 
 Photos never leave the phone: the app has no internet permission.
 
-> **Warning: experimental software.** GrueVision is an ongoing experimental research project, not a commercial product, and can miss or misidentify objects and misjudge distances. Never use it on its own, as a substitute for a cane, a guide dog or another aid, or where there may be hazards. It is provided as is, without warranty or liability. Read the full [safety notice and disclaimer](DISCLAIMER.md).
+> **WARNING: research/experimental software.** GrueVision is an ongoing experimental project and it is provided for research purposes only. It is not a commercial product and can miss or misidentify objects and misjudge distances. Never use it on its own, as a substitute for a cane, a guide dog or another aid, or where there may be hazards. It is provided as is, without warranty or liability. Read the full [safety notice and disclaimer](DISCLAIMER.md).
 
 ## Using it
 
